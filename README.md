@@ -12,7 +12,26 @@ Fail-closed forensic audit of Google DeepMind's `google/cellgemma-e4b` (commit `
 
 ## Quick Verification
 ```bash
+pip install numpy scipy
 python verify_auditcell.py
+```
+
+## Repository Layout
+```text
+auditcell/
+├── AuditCell_preprint.pdf             # Compiled 9-page preprint manuscript
+├── main.tex                           # LaTeX source
+├── notebooks/                         # End-to-end Colab notebooks with raw GPU logs
+│   ├── phase0_decoder_math_audit.ipynb
+│   ├── phase1_null_drift_and_causal_conflict.ipynb
+│   ├── phase2_bf16_smiles_truncation_quantization.ipynb
+│   ├── phase3_crispr_and_n10_repurposing.ipynb
+│   └── phase4_build_figures_and_paper.ipynb
+├── data/
+│   └── auditcell_verified_results.json # Verified summary & n=10 paired statistics
+├── figures/                           # 300 DPI PNG + vector PDF figures (fig1-fig5)
+├── verify_auditcell.py                # Fail-closed statistical & SHA-256 verifier
+└── SHA256SUMS.txt                     # SHA-256 locks for 20 core artifacts
 ```
 
 ## License
