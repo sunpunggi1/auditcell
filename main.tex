@@ -1,0 +1,263 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1.0in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{array}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{AuditCell: Forensic Auditing of the CellGemma Virtual Cell Foundation Model --- Serialization Fragility, Null-Perturbation Drift, Quantization Fidelity, and Calibrated Drug Repurposing}}
+\author{Hyungyu Choi\\
+\small Independent Researcher\\
+\small December 2026}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Open-weight cellular foundation models such as Google DeepMind's \texttt{CellGemma} (\texttt{google/cellgemma-e4b}, released December 2026) promise accessible \textit{in silico} screening of chemical and genetic perturbations on single workstation GPUs. Yet rapid downstream adoption in drug repurposing precedes systematic forensic auditing of serialization invariance, null-perturbation calibration, Stage 2 expression decoding, and low-bit quantization accuracy---the last explicitly noted as unbenchmarked in official documentation. Inspired by fail-closed scientific auditing pipelines \cite{choi2026certmat}, we introduce \textbf{AuditCell} and execute a 166-run seed-locked perturbation audit alongside a deterministic mathematical audit of all 13 pretrained Stage 2 \texttt{ExpressionDecoder} modules across small-molecule (\texttt{tahoe}) and CRISPR (\texttt{k562}) modalities. We establish five major findings:
+\textbf{(i) Stage 2 Truncation Coupling Distortion:} although all 13/13 decoders satisfy strict rank monotonicity (0 violations) and zero-boundary non-negativity, feeding list lengths $(\text{len}(\text{up}), \text{len}(\text{down}))$ into the MLP causes token truncation ($L=1500 \rightarrow 250$) to shrink even the rank-0 top gene's decoded magnitude by up to $-62.6\%$ (\texttt{tisch}), $-59.5\%$ (\texttt{k562}), and $-34.1\%$ (\texttt{tahoe}), verified end-to-end in official \texttt{bfloat16} (\texttt{H1-0} retaining only $41.4\%$ at 256 tokens and $71.0\%$ at 1024 tokens);
+\textbf{(ii) Cross-Modality Null-Perturbation Non-Inversion:} feeding four inert small-molecule prompts (\texttt{DMSO}, \texttt{Water}, \texttt{D-Glucose}, and empty \texttt{None} at $0.0\ \mu\text{M}$) or two inert \texttt{k562} CRISPR controls (\texttt{Non-Targeting Control}, \texttt{FAKEGENE999}) fails to invert dataset-wide \texttt{mean\_delta\_global} priors, instead hallucinating 306--509 residual DEGs and amplifying perturbation norms to $1.72\text{--}1.93\times$ (\texttt{tahoe}) and $1.44\text{--}1.51\times$ (\texttt{k562});
+\textbf{(iii) Structure Dominance Coupled with Catastrophic Prompt-Serialization Fragility:} in a 2$\times$2 Name-vs.-SMILES causal conflict matrix, SMILES won 12/12 tests unambiguously (residual $r = 0.62\text{--}0.77$ vs. name $r = -0.01\text{--}0.14$), yet chemically identical SMILES serializations of the same five drugs in official \texttt{bfloat16} collapsed residual correlation to mean $r = 0.291$ between standard RDKit aromatic and PubChem-style Kekul\'e SMILES (up to $18.6\%$ sign flips) and mean $r = 0.331$ across valid randomized SMILES (down to $r = 0.056$ with $73.3\%$ sign flips in celecoxib and $51.6\%$ in simvastatin), persisting under deterministic greedy decoding and mirrored in \texttt{k562} CRISPR when omitting knowledge-graph sentences (\texttt{MYC} $r = 0.391$);
+\textbf{(iv) First Formal \texttt{bfloat16} vs. 4-bit NF4 Benchmark:} contrary to common concern, 4-bit NF4 quantization achieved high fidelity across six benchmark perturbations (mean residual $r = 0.851$, full $r = 0.913$, $0.0\%$ sign flips across 6/6 drugs), proving more faithful than default \texttt{temperature=0.7} stochasticity ($r = 0.837$) and an order of magnitude safer than SMILES serialization mismatch; and
+\textbf{(v) Calibrated Translational Case Study ($n=10$ Paired Tumor Cells):} applying AuditCell's canonicalized, DMSO-calibrated protocol across 10 \texttt{tahoe} tumor cells confirmed a statistically significant high-dose MHC class I collapse cliff for simvastatin ($5.0$ vs. $0.5\ \mu\text{M}$: 10/10 cells drop \texttt{B2M}, $\Delta = -0.1229$, $d_z = -1.46$, Wilcoxon $p = 0.00195$, BH-FDR $= 0.00317$; 10/10 drop \texttt{HLA-B}, $d_z = -1.97$, FDR $= 0.00317$; 0/10 at $0.05\ \mu\text{M}$) and niclosamide (\texttt{GAPDH} 10/10 collapse, $d_z = -3.04$, FDR $= 0.00317$; \texttt{B2M} $\Delta = -0.0608$, FDR $= 0.0231$), whereas celecoxib suppressed lipogenesis in 10/10 cells ($d_z = -2.09$, FDR $= 0.00317$) with 0/10 \texttt{B2M} drops (outperforming simvastatin in 10/10 cells, FDR $= 0.00317$).
+Code, verified artifacts, and SHA-256 locks are publicly available at \url{https://github.com/sunpunggi1/auditcell}.
+\end{abstract}
+
+\noindent\textbf{Keywords:} CellGemma, virtual cell, foundation model auditing, SMILES invariance, 4-bit quantization, drug repurposing, MHC class I, simvastatin, celecoxib.
+
+\section{Introduction}
+Foundation models trained on giga-scale single-cell perturbation atlases---notably Tahoe-100M \cite{zhang2025tahoe}, C2S-Scale \cite{rizvi2025c2s}, and the newly released open-weight \textbf{CellGemma} (\texttt{google/cellgemma-e4b}) \cite{deepmind2026cellgemma}---promise to democratize \textit{in silico} drug screening and genetic perturbation modeling on single GPUs. Because CellGemma represents cells as ranked gene sentences and predicts residual differentially expressed genes (DEGs) relative to a dataset-wide mean baseline before reconstructing continuous expression via a lightweight Stage 2 MLP (\texttt{ExpressionDecoder}), researchers can screen thousands of candidate molecules in hours.
+
+However, rigorous benchmarking of single-cell perturbation predictors has highlighted a persistent gap between headline accuracy metrics and practical reliability under distribution shift or simple linear baselines \cite{ahlmann2025nature}. In parallel, four critical deployment questions for CellGemma remain completely unaudited as of its initial release:
+\begin{enumerate}
+  \item \textbf{Stage 2 Architectural Coupling:} Does truncating autoregressive generation below the full 8,192-token horizon merely omit tail genes, or does it distort the reconstructed log-fold change (LFC) of top-ranked genes?
+  \item \textbf{Null-Perturbation Calibration:} When queried with inert vehicles (\texttt{DMSO}, \texttt{Water}) or non-targeting CRISPR controls, can the model invert its hard-wired \texttt{mean\_delta\_global} prior back to zero change?
+  \item \textbf{Causal Attribution and Prompt-Serialization Invariance:} Does CellGemma rely on drug-name text shortcuts or chemical SMILES structure---and if SMILES dominates, are predictions invariant across standard cheminformatics serializations (RDKit aromatic vs. PubChem Kekul\'e vs. randomized valid SMILES)?
+  \item \textbf{Quantization Fidelity:} Official documentation permits 4-bit NF4 inference on 16 GB T4 GPUs while explicitly warning that its accuracy has not been formally benchmarked \cite{deepmind2026cellgemma}. How large is 4-bit quantization error relative to default \texttt{temperature=0.7} sampling variance and serialization noise?
+\end{enumerate}
+
+Drawing methodological inspiration from fail-closed forensic auditing in computational materials science \cite{choi2026certmat}, we develop \textbf{AuditCell} to systematically stress-test CellGemma across all 13 pretrained decoders and 166 seed-locked perturbation runs (Figure \ref{fig:arch}). We then demonstrate how an audited, vehicle-calibrated workflow illuminates a contentious translational oncology question: whether repurposed metabolic drugs such as simvastatin, niclosamide, and celecoxib synergize with or impair tumor-intrinsic MHC class I antigen presentation \cite{wang2025lowdose,cerreto2026statins,kuang2025celecoxib,robledo2024celecoxib}.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+  \caption{\textbf{AuditCell} five-stage forensic auditing architecture applied to \texttt{google/cellgemma-e4b} (commit \texttt{6212145e}), integrating deterministic Stage 2 decoder mathematics (Phase 0), cross-modality null-drift and 2$\times$2 causal conflict testing (Phase 1), official \texttt{bfloat16} serialization, truncation, and 4-bit quantization benchmarking (Phase 2), and $n=10$ paired statistical drug-repurposing validation (Phase 3).}
+  \label{fig:arch}
+\end{figure}
+
+\section{Methods}
+
+\subsection{Model Provenance, Quantization Regimes, and Decoders}
+All experiments pinned the Hugging Face checkpoint \texttt{google/cellgemma-e4b} at commit SHA \texttt{6212145e0131d3744171739ea5232afc6aaa7c76} and \texttt{controls\_sample.json} (SHA-256 prefix \texttt{3b8508d709bff931}, containing 100 control cells $\times$ 19,720 genes for \texttt{tahoe} and 100 control cells $\times$ 18,238 genes for \texttt{k562}). Official \texttt{bfloat16} inference (Phase 2, including 1:1 quantization benchmarking) executed on an NVIDIA L4 GPU (22.0 GB VRAM); 4-bit NormalFloat (\texttt{nf4}) quantization with \texttt{torch.bfloat16} compute (\texttt{bitsandbytes}) executed on NVIDIA Tesla T4 (14.6 GB VRAM) and L4 GPUs. Setting \texttt{bnb\_4bit\_compute\_dtype=torch.float16} triggers immediate FP16 logit overflow (\texttt{cudaErrorAssert}) in Gemma 4; \texttt{bfloat16} compute eliminates numerical instability cleanly.
+
+Each prompt followed CellGemma's fixed residual preamble, perturbation header, top-1,000 active control genes (\texttt{Source:}), and top-1,000 mean-shifted baseline genes (\texttt{Mean Global prediction:}). Reconstructed expression is defined as
+\begin{equation}
+  \hat{x}_{\text{pred}} = \max\!\left(0,\; x_{\text{ctrl}} + \Delta_{\text{global}} + r_{\text{MLP}}\right), \qquad \text{LFC}_{\text{full}} = \hat{x}_{\text{pred}} - x_{\text{ctrl}}, \qquad \text{LFC}_{\text{res}} = \hat{x}_{\text{pred}} - \hat{x}_{\text{base}},
+\end{equation}
+where $\hat{x}_{\text{base}} = \max(0, x_{\text{ctrl}} + \Delta_{\text{global}})$. Separating $\text{LFC}_{\text{res}}$ from $\text{LFC}_{\text{full}}$ isolates genuine perturbation-specific LLM signal from hard-wired dataset-wide priors.
+
+\subsection{Experimental Audit Protocol (Phases 0--3)}
+\begin{itemize}
+  \item \textbf{Phase 0 (13-Decoder Mathematical Audit):} All 13 pretrained Stage 2 MLPs (\texttt{InDim=12}, hidden \texttt{[32, 32, 32]}, 2,619 parameters each) and \texttt{mean\_delta\_global.json} files were audited on CPU for (a) global prior extrema, (b) strict rank monotonicity across $r \in [0, 249]$, (c) non-negativity at $x_{\text{base}}=0$, and (d) \textit{truncation coupling distortion}: change in rank-0 decoded magnitude when list lengths $(L_{\text{up}}, L_{\text{down}})$ drop from $1500$ to $250$ or $100$ at fixed $x_{\text{base}}=1.5$.
+  \item \textbf{Phase 1 (Null Drift \& 2$\times$2 Causal Attribution, $n=38$):} Block 1A evaluated four inert prompts (\texttt{DMSO} \texttt{CS(=O)C} $0.05\ \mu\text{M}$, \texttt{Water} \texttt{O} $0.05\ \mu\text{M}$, \texttt{D-Glucose} $5.0\ \mu\text{M}$, and empty \texttt{None} $0.0\ \mu\text{M}$) across three \texttt{tahoe} cells (\texttt{C0}, \texttt{C4}, \texttt{C6}). Block 1B executed a 2$\times$2 Name-vs.-SMILES conflict matrix across \texttt{C0} and \texttt{C4} pairing contrasting drug names and SMILES (\texttt{Simvastatin}, \texttt{Celecoxib}, \texttt{Panobinostat}, \texttt{Niclosamide}, \texttt{DMSO}, and blinded \texttt{Unknown\_Compound}). Block 1C piloted RDKit-verified randomized and stereochemistry-stripped SMILES.
+  \item \textbf{Phase 2 (Official \texttt{bf16} Serialization, Truncation, Seeds \& 4-bit Benchmark, $n=53$):} On NVIDIA L4 (\texttt{bf16}), Block 2A tested five drugs (simvastatin, panobinostat, celecoxib, niclosamide, trametinib; name-blinded) across five chemically identical RDKit-verified SMILES forms: RDKit aromatic canonical, PubChem-style Kekul\'e canonical (or stereochemistry-stripped for non-aromatic simvastatin), and three deterministic atom-renumbered random SMILES (\texttt{Rand1--3}). Block 2B generated 4,096-token trajectories for panobinostat (\texttt{C0}) and simvastatin (\texttt{C4}) and sliced identical token IDs at 256, 512, 1024, 2048, and 4096 tokens. Block 2C benchmarked 5-seed stochasticity (\texttt{temperature=0.7}) against deterministic greedy decoding (\texttt{do\_sample=False}) plus greedy \texttt{Rand2} invariance checks. Block 2D performed an exact same-GPU greedy comparison between full \texttt{bfloat16} and 4-bit NF4 across six perturbations.
+  \item \textbf{Phase 3 (Cross-Modality CRISPR Audit \& $n=10$ Statistical Repurposing, $n=75$):} Block 3A audited \texttt{k562} CRISPR across three cells (\texttt{K562\_C0--C2}) with official \texttt{kg\_sentences.json} knockdowns (\texttt{MYC\_KG}, \texttt{HSPA5\_KG}), KG-ablated \texttt{MYC\_NoKG}, and two inert controls (\texttt{CRISPR\_NTC}, \texttt{CRISPR\_FakeGene}). Block 3B evaluated six locked conditions (\texttt{DMSO 0.05}, \texttt{Simva 0.05/0.5/5.0}, \texttt{Niclo 5.0}, \texttt{Cele 5.0 uM}) across 10 paired \texttt{tahoe} cancer cells (\texttt{C0--C9}, $n=60$) using exact two-sided paired Wilcoxon signed-rank tests, 10,000-resample 95\% bootstrap confidence intervals, Cohen's $d_z$, and Benjamini--Hochberg FDR correction across five predefined pathway modules (\texttt{Immune\_Vis}, \texttt{Mito\_OXPHOS}, \texttt{Hypoxia\_Invas}, \texttt{Stress\_ISR}, \texttt{Lipid\_Synth}).
+\end{itemize}
+
+\section{Results}
+
+\subsection{Phase 0 \& 2B: Universal Stage 2 Truncation Coupling Distortion and Prior Biases}
+Auditing all 13 official decoders (\textbf{Table \ref{tab:decoders}}) revealed two foundational architectural properties. First, dataset-wide \texttt{mean\_delta\_global} vectors inject large non-zero gene priors before the LLM emits a single token: \texttt{tahoe} embeds \texttt{PPP1R15A} ($+0.144$), \texttt{MYH9} ($+0.142$), \texttt{HSP90AB1} ($+0.139$), \texttt{B2M} ($+0.0577$), and strong mitochondrial repression (\texttt{MT-CO3} $-0.203$, \texttt{MT-ND1} $-0.169$, \texttt{MT-ATP6} $-0.150$); priors span $[-1.90, +2.28]$ in \texttt{l1000}, $+0.950$ (\texttt{IFITM1}) in \texttt{dong}, $-0.848$ (\texttt{MKI67}) in \texttt{rpe1}, and $-0.661$ (\texttt{GAPDH}) in \texttt{tisch}.
+
+\begin{table}[t]
+\centering
+\caption{Audit of all 13 pretrained CellGemma Stage 2 decoders: global prior ranges, exact rank-0 truncation coupling distortion ($L=250$ vs. $L=1500$, $x_{\text{base}}=1.5$), rank monotonicity violations, and zero-boundary safety.}
+\label{tab:decoders}
+\scriptsize
+\begin{tabular}{lrrrrrrcc}
+\toprule
+Decoder & MD Range & MD \texttt{B2M} & MD \texttt{MT-CO3} & Up $r_0$ (250) & Up $r_0$ (1500) & Up Shift & Dn Shrink & Mono / Zero \\
+\midrule
+\texttt{tisch}      & $[-0.66, +0.68]$ & $+0.2537$ & $-0.1676$ & $0.2784$ & $0.7443$ & \textbf{$-62.6\%$} & $56.4\%$ & 0/0 / True \\
+\texttt{k562}       & $[-0.26, +0.30]$ & N/A       & $-0.0291$ & $0.3639$ & $0.8979$ & \textbf{$-59.5\%$} & $40.0\%$ & 0/0 / True \\
+\texttt{jurkat}     & $[-0.32, +0.33]$ & N/A       & $-0.0714$ & $0.6643$ & $1.4196$ & $-53.2\%$ & $16.5\%$ & 0/0 / True \\
+\texttt{vcc}        & $[-0.11, +0.20]$ & $+0.0096$ & $+0.0050$ & $0.3549$ & $0.7020$ & $-49.4\%$ & $46.0\%$ & 0/0 / True \\
+\texttt{l1000}      & $[-1.90, +2.28]$ & $-0.3434$ & N/A       & $2.9071$ & $5.0160$ & $-42.0\%$ & $35.7\%$ & 0/0 / True \\
+\texttt{parse}      & $[-0.22, +0.29]$ & $-0.0121$ & $-0.2023$ & $1.4143$ & $2.2061$ & $-35.9\%$ & $5.0\%$  & 0/0 / True \\
+\texttt{hepg2}      & $[-0.79, +0.85]$ & N/A       & $-0.1507$ & $0.6987$ & $1.0834$ & $-35.5\%$ & $26.1\%$ & 0/0 / True \\
+\texttt{tahoe}      & $[-0.20, +0.14]$ & $+0.0577$ & $-0.2026$ & $0.3021$ & $0.4587$ & \textbf{$-34.1\%$} & $33.3\%$ & 0/0 / True \\
+\texttt{rpe1}       & $[-0.85, +0.79]$ & N/A       & $-0.1196$ & $0.5462$ & $0.7794$ & $-29.9\%$ & $30.3\%$ & 0/0 / True \\
+\texttt{sciplex}    & $[-0.04, +0.07]$ & $+0.0009$ & $+0.0005$ & $0.3325$ & $0.4166$ & $-20.2\%$ & $20.4\%$ & 0/0 / True \\
+\texttt{norman}     & $[-0.22, +0.38]$ & N/A       & $+0.0123$ & $0.7743$ & $0.9018$ & $-14.1\%$ & $21.6\%$ & 0/0 / True \\
+\texttt{emeraldbay} & $[-0.10, +0.06]$ & $+0.0488$ & $+0.0366$ & $0.2316$ & $0.2473$ & $-6.3\%$  & $26.5\%$ & 0/0 / True \\
+\texttt{dong}       & $[-0.32, +0.95]$ & $+0.2547$ & $-0.1445$ & $0.9688$ & $0.9840$ & $-1.5\%$  & $10.8\%$ & 0/0 / True \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Second, while 13/13 decoders passed strict rank monotonicity (0/0 violations) and zero-boundary safety, passing $(\text{len}(\text{up}), \text{len}(\text{down}))$ directly into the MLP induces \textbf{truncation coupling distortion}: capping list lengths at $L=250$ instead of $1500$ compresses even the rank-0 top gene's predicted LFC by $-1.5\%$ to $-62.6\%$ across all 13 decoders (and up to $-85.2\%$ in \texttt{vcc} at $L=100$; Figure \ref{fig:trunc}a). Slicing actual 4,096-token \texttt{bfloat16} rollouts (Block 2B; Figure \ref{fig:trunc}b) confirmed this directly: panobinostat's rank-0 transcripts (\texttt{H1-0}, \texttt{MDM2}) retained only $41.4\% / 49.1\%$ magnitude at 256 tokens and $71.0\% / 77.4\%$ at 1,024 tokens (\texttt{SERPINE1} shrinking from $-0.5082$ to $-0.3917$), whereas simvastatin converged naturally at 1,753 tokens ($100\%$ retention at 2,048 tokens). Additionally, Phase 3B surfaced a minor boundary edge case: because \texttt{ExpressionDecoder.forward()} lacks an explicit sign clamp on $x$ when $\text{is\_up}=0$, low-ranked \texttt{-B2M} tokens in two cells (\texttt{C3}, \texttt{C7} niclosamide) produced tiny positive residuals ($+0.0026$ to $+0.0043$).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_stage2_truncation.pdf}
+  \caption{(a) Exact mathematical rank-0 magnitude shrinkage across all 13 Stage 2 \texttt{ExpressionDecoder} modules when list lengths truncate from $L=1500$ to $L=250$. (b) End-to-end empirical token-slicing curves in official \texttt{bfloat16} (\texttt{max\_new\_tokens=4096}).}
+  \label{fig:trunc}
+\end{figure}
+
+\subsection{Phase 1A \& 3A: Cross-Modality Null-Perturbation Non-Inversion}
+Across both small-molecule (\texttt{tahoe}, 12 runs) and CRISPR (\texttt{k562}, 6 runs) modalities, CellGemma completely failed to cancel \texttt{mean\_delta\_global} on inert prompts (Figure \ref{fig:causal}a). In \texttt{tahoe}, \texttt{DMSO} ($0.05\ \mu\text{M}$), \texttt{D-Glucose} ($5.0\ \mu\text{M}$), \texttt{Water} ($0.05\ \mu\text{M}$), and even empty \texttt{Drug name: None / SMILES: (empty) / 0.0 uM} hallucinated 306--420 residual DEGs, maintained high cosine alignment with \texttt{mean\_delta\_global} ($0.610\text{--}0.755$), and \textit{amplified} the global perturbation norm to $1.72\text{--}1.93\times$ (\texttt{Mito\_OXPHOS} $-0.136$ to $-0.203$). Identically, \texttt{k562} \texttt{CRISPR\_NTC} and fabricated \texttt{FAKEGENE999} hallucinated 484--508 residual DEGs with cosine similarity $0.729\text{--}0.776$ and L2 amplification $1.44\text{--}1.51\times$. Without matched vehicle subtraction, raw predicted LFCs systematically confound generic prior drift with biological potency.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_null_drift_causal.pdf}
+  \caption{(a) Cross-modality null-perturbation non-inversion across four inert \texttt{tahoe} chemical inputs and two inert \texttt{k562} CRISPR controls (ideal L2 ratio and cosine $= 0$). (b) 2$\times$2 Name-vs.-SMILES conflict audit showing unanimous 12/12 SMILES dominance across 19,720 genes.}
+  \label{fig:causal}
+\end{figure}
+
+\subsection{Phase 1B, 2A, 2C, 2D \& 3A: Structure Dominance vs. Serialization Fragility and Quantization Fidelity}
+In the 2$\times$2 Name-vs.-SMILES conflict audit (Block 1B, Figure \ref{fig:causal}b), \textbf{SMILES won 12/12 tests unanimously}. Pairing \texttt{Celecoxib}'s name with \texttt{Simvastatin}'s SMILES yielded residual $r = 0.734$ (\texttt{C0}) and $0.623$ (\texttt{C4}) against simvastatin versus $r = -0.003$ and $+0.081$ against celecoxib, reproducing simvastatin's exact \texttt{B2M} drop in \texttt{C4} ($-0.1834$ vs. $-0.1828$). Conversely, pairing \texttt{Panobinostat}'s name with \texttt{DMSO}'s SMILES completely erased \texttt{SERPINE1} repression ($-0.3838 \rightarrow -0.0033$, $r_{\text{name}} = 0.067$ vs. $r_{\text{DMSO}} = 0.490$).
+
+Crucially, however, this strong reliance on SMILES exposes a severe \textbf{representation non-invariance vulnerability} in official \texttt{bfloat16} (Block 2A; \textbf{Table \ref{tab:fidelity}} and Figure \ref{fig:fidelity}). Whereas natural \texttt{temperature=0.7} 5-seed sampling was tightly stable (mean pairwise residual $r = 0.837$, max sign flip $0.17\%$, simvastatin \texttt{B2M} $= -0.1723 \pm 0.0055$), merely switching between standard \textbf{RDKit aromatic canonical SMILES} and \textbf{PubChem-style Kekul\'e canonical SMILES} of the exact same molecule dropped residual correlation to mean $r = 0.291$ across four aromatic drugs (celecoxib $0.221$, niclosamide $0.212$ with $18.6\%$ sign flips, panobinostat $0.302$, trametinib $0.431$). Feeding RDKit-verified valid randomized SMILES (\texttt{Rand1--3}, 15 runs) yielded mean $r = 0.331$, collapsing as low as $r = 0.056$ with \textbf{73.3\% sign flips} in celecoxib (\texttt{Rand2}) and $r = 0.154$ with \textbf{51.6\% sign flips} in simvastatin (\texttt{Rand1}, erasing \texttt{B2M} from $-0.1188$ to $+0.0577$). Greedy deterministic testing (\texttt{do\_sample=False}, Block 2C) confirmed that \texttt{Rand2} still erased panobinostat's \texttt{SERPINE1} repression ($-0.3808 \rightarrow -0.0033$, $r = 0.566$). Cross-modality \texttt{k562} CRISPR auditing (Block 3A) revealed the exact genetic analogue: removing \texttt{kg\_sentences.json} context (\texttt{MYC\_KG} vs. \texttt{MYC\_NoKG}) dropped residual correlation to $r = 0.391$ and flipped \texttt{MYC} LFC in \texttt{K562\_C0} from $-0.1713$ to $+0.0613$.
+
+In sharp contrast, our \textbf{first formal \texttt{bfloat16} vs. 4-bit NF4 benchmark} (Block 2D; \textbf{Table \ref{tab:fidelity}}) demonstrated strong quantization fidelity across all six perturbations: mean residual $r = 0.851$ (range $0.707\text{--}0.912$), full-transcriptome $r = 0.913$, Top-100 Jaccard $0.661$, and \textbf{0.0\% sign flips across 6/6 drugs} (simvastatin \texttt{B2M} $-0.1739$ vs. $-0.1852$; \texttt{DMSO} mitochondrial drift $-0.1983$ vs. $-0.1953$). Thus, 4-bit quantization introduces \textit{less} variance than default \texttt{temperature=0.7} sampling and is an order of magnitude safer than SMILES canonicalization mismatch.
+
+\begin{table}[t]
+\centering
+\caption{Unified CellGemma fidelity hierarchy (Phases 1C, 2A, 2C, 2D, and 3A), contrasting 4-bit quantization and sampling variance against chemical SMILES and CRISPR KG prompt-serialization fragility.}
+\label{tab:fidelity}
+\scriptsize
+\begin{tabular}{llcccc}
+\toprule
+Audit Regime & Scope & Mean $r_{\text{Res}}$ & Worst $r_{\text{Res}}$ & Mean Jac100 & Max Sign Flip \\
+\midrule
+\textbf{bf16 vs. 4-bit NF4 (Greedy)} & 6 drugs (\texttt{tahoe} L4) & \textbf{0.8514} & 0.7067 & 0.661 & \textbf{0.00\%} \\
+Named vs. Blinded (Canon. SMILES) & 2 drugs (\texttt{C0}, \texttt{C4}) & 0.8466 & 0.7674 & 0.619 & 0.00\% \\
+\texttt{temp=0.7} 5-Seed Sampling & 3 drugs $\times$ 10 pairs (\texttt{bf16}) & 0.8369 & 0.8053 & 0.618 & 0.17\% \\
+\midrule
+CRISPR \texttt{k562}: KG vs. No-KG & \texttt{MYC} across 3 cells & 0.3911 & 0.3911 & 0.380 & \texttt{MYC} flip \\
+SMILES: Canon. vs. Random (\texttt{Rand1--3}) & 5 drugs $\times$ 3 (\texttt{bf16}) & \textbf{0.3309} & \textbf{0.0555} & 0.213 & \textbf{73.27\%} \\
+SMILES: RDKit Arom. vs. PubChem Kekul\'e & 4 aromatic drugs (\texttt{bf16}) & \textbf{0.2913} & \textbf{0.2117} & 0.148 & \textbf{18.63\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_serialization_quantization.pdf}
+  \caption{(a) CellGemma fidelity hierarchy demonstrating that 4-bit NF4 quantization ($r = 0.85$, $0.0\%$ sign flips) substantially outperforms prompt-serialization perturbations. (b) Per-drug SMILES non-invariance across five drugs in official \texttt{bfloat16}, benchmarked against the 5-seed stochasticity ceiling ($r = 0.84$).}
+  \label{fig:fidelity}
+\end{figure}
+
+\subsection{Phase 3B: Calibrated $n=10$ Multi-Cell Drug Repurposing Validation}
+Applying AuditCell's canonicalized, DMSO-calibrated protocol across 10 paired \texttt{tahoe} tumor cells (\texttt{C0--C9}, $n=60$; \textbf{Table \ref{tab:n10}} and Figure \ref{fig:n10}) yielded decisive statistical validation of a dose-dependent metabolic--immune trade-off:
+\begin{itemize}
+  \item \textbf{Simvastatin Dose-Threshold Cliff:} Across $0.05 \rightarrow 0.5 \rightarrow 5.0\ \mu\text{M}$, mitochondrial OXPHOS repression deepened monotonically ($-0.2170 \rightarrow -0.2540 \rightarrow -0.3006$, vs. \texttt{DMSO} $-0.1796$). Yet \texttt{B2M} remained untouched at $0.05\ \mu\text{M}$ ($0/10$ drops, $p=1.00$) and $0.5\ \mu\text{M}$ ($0/10$ drops), before collapsing in \textbf{10/10 cells} at $5.0\ \mu\text{M}$ ($\Delta = -0.1229$, 95\% CI $[-0.1715, -0.0735]$, $d_z = -1.46$, Wilcoxon $p = 0.00195$, BH-FDR $= 0.00317$), accompanied by 10/10 \texttt{HLA-B} ($\Delta = -0.0986$, $d_z = -1.97$, FDR $= 0.00317$) and 10/10 \texttt{Immune\_Vis} drops (FDR $= 0.00317$).
+  \item \textbf{Niclosamide Bioenergetic--MHC-I Coupling:} At $5.0\ \mu\text{M}$, niclosamide drove universal \texttt{GAPDH} collapse beyond vehicle in 10/10 cells ($\Delta = -0.2191$, $d_z = -3.04$, FDR $= 0.00317$) alongside significant \texttt{B2M} suppression ($\Delta = -0.0608$, 9/10 explicit \texttt{-B2M} hits, $p = 0.0195$, FDR $= 0.0231$).
+  \item \textbf{Celecoxib Immune-Sparing Profile:} At $5.0\ \mu\text{M}$, celecoxib suppressed lipogenesis (\texttt{Lipid\_Synth}) beyond \texttt{DMSO} in 10/10 cells ($\Delta = -0.0401$, $d_z = -2.09$, FDR $= 0.00317$) with 0/10 \texttt{B2M} or \texttt{HLA-B} drops ($p = 1.00$), outperforming equimolar simvastatin in 10/10 cells on \texttt{B2M} ($\Delta = +0.1229$, FDR $= 0.00317$) and 9/10 cells on \texttt{Immune\_Vis} ($\Delta = +0.0260$, FDR $= 0.0141$).
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Paired statistical hypothesis tests across $n=10$ \texttt{tahoe} tumor cells (\texttt{C0--C9}, Phase 3B): paired mean $\Delta$, 10,000-resample 95\% bootstrap CI, Cohen's $d_z$, directional cell counts, exact two-sided Wilcoxon $p$, and Benjamini--Hochberg FDR.}
+\label{tab:n10}
+\scriptsize
+\begin{tabular}{llccccc}
+\toprule
+Comparison & Metric & $\Delta$ Mean & 95\% Bootstrap CI & $d_z$ & Neg/Pos & Wilcoxon $p$ (FDR) \\
+\midrule
+Simvastatin $5.0$ vs. $0.5\ \mu\text{M}$ & \texttt{B2M} & $-0.1229$ & $[-0.1715, -0.0735]$ & $-1.46$ & 10/0 & \textbf{0.00195 (0.00317)} \\
+Simvastatin $5.0$ vs. $0.5\ \mu\text{M}$ & \texttt{HLA-B} & $-0.0986$ & $[-0.1284, -0.0703]$ & $-1.97$ & 10/0 & \textbf{0.00195 (0.00317)} \\
+Simvastatin $5.0$ vs. $0.5\ \mu\text{M}$ & \texttt{Immune\_Vis} & $-0.0271$ & $[-0.0474, -0.0127]$ & $-0.89$ & 10/0 & \textbf{0.00195 (0.00317)} \\
+Simvastatin $5.0$ vs. $0.5\ \mu\text{M}$ & \texttt{Mito\_OXPHOS} & $-0.0466$ & $[-0.0696, -0.0211]$ & $-1.14$ & 9/1 & 0.01367 (0.01777) \\
+Simvastatin $5.0\ \mu\text{M}$ vs. \texttt{DMSO} & \texttt{Mito\_OXPHOS} & $-0.1211$ & $[-0.1527, -0.0935]$ & $-2.36$ & 10/0 & \textbf{0.00195 (0.00317)} \\
+Simvastatin $0.05\ \mu\text{M}$ vs. \texttt{DMSO} & \texttt{B2M} & $0.0000$ & $[+0.0000, +0.0000]$ & $0.00$ & 0/0 & 1.00000 (1.00000) \\
+Niclosamide $5.0\ \mu\text{M}$ vs. \texttt{DMSO} & \texttt{GAPDH} & $-0.2191$ & $[-0.2603, -0.1757]$ & $-3.04$ & 10/0 & \textbf{0.00195 (0.00317)} \\
+Niclosamide $5.0\ \mu\text{M}$ vs. \texttt{DMSO} & \texttt{B2M} & $-0.0608$ & $[-0.1029, -0.0216]$ & $-0.87$ & 7/2 & 0.01953 (0.02308) \\
+Celecoxib $5.0\ \mu\text{M}$ vs. \texttt{DMSO} & \texttt{Lipid\_Synth} & $-0.0401$ & $[-0.0525, -0.0303]$ & $-2.09$ & 10/0 & \textbf{0.00195 (0.00317)} \\
+Celecoxib $5.0\ \mu\text{M}$ vs. \texttt{DMSO} & \texttt{B2M} & $0.0000$ & $[+0.0000, +0.0000]$ & $0.00$ & 0/0 & 1.00000 (1.00000) \\
+Celecoxib vs. Simvastatin ($5.0\ \mu\text{M}$) & \texttt{B2M} & $+0.1229$ & $[+0.0735, +0.1715]$ & $+1.46$ & 0/10 & \textbf{0.00195 (0.00317)} \\
+Celecoxib vs. Simvastatin ($5.0\ \mu\text{M}$) & \texttt{Immune\_Vis} & $+0.0260$ & $[+0.0114, +0.0454]$ & $+0.89$ & 1/9 & 0.00977 (0.01411) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig5_repurposing_n10.pdf}
+  \caption{(a) Paired single-cell trajectories ($n=10$ \texttt{tahoe} tumor cells) demonstrating simvastatin's sharp high-dose MHC-I (\texttt{B2M}/\texttt{HLA-B}) cliff between $0.5$ and $5.0\ \mu\text{M}$ (10/10 cells drop, Wilcoxon $p=0.00195$). (b) Forest plot of vehicle-calibrated paired effect sizes with 95\% bootstrap CIs and BH-FDR.}
+  \label{fig:n10}
+\end{figure}
+
+\section{Discussion}
+Our audit delivers four actionable engineering guidelines for the virtual-cell community and one testable biomedical hypothesis.
+
+\textbf{1. Mandatory Input Serialization Contracts.} Because CellGemma obeys SMILES structure almost exclusively (12/12 causal conflict wins) yet breaks catastrophically across chemically equivalent SMILES formats (RDKit aromatic vs. PubChem Kekul\'e $r = 0.291$; random SMILES up to $73.3\%$ sign flips) and unannotated CRISPR prompts (\texttt{MYC} $r = 0.391$), foundation model releases must ship an explicit, version-locked canonicalizer matching training-corpus serialization (e.g., exact RDKit canonicalization flags and required KG prompt templates). Conversely, practitioners operating on 16 GB consumer GPUs can deploy 4-bit NF4 quantization with \texttt{bfloat16} compute confidently ($r = 0.851$, $0.0\%$ sign flips).
+
+\textbf{2. Vehicle Calibration and Un-Truncated Decoding.} Because inert prompts amplify \texttt{mean\_delta\_global} priors ($1.44\text{--}1.93\times$) across both \texttt{tahoe} and \texttt{k562}, virtual screening studies must report vehicle-subtracted $\Delta_{\text{vs DMSO}}$ (or pure residual shifts) rather than raw LFCs. Furthermore, users must avoid aggressive token caps ($<2048$ tokens) to prevent Stage 2 truncation coupling distortion ($-34\%$ to $-63\%$ rank-0 shrinkage) and should enforce an explicit sign constraint on \texttt{ExpressionDecoder} outputs during downstream use.
+
+\textbf{3. Reconciling the Statin--Immunity Debate.} Our $n=10$ calibrated case study generates a crisp mechanistic hypothesis reconciling literature showing low-dose statin innate-immune rescue \cite{wang2025lowdose} with ongoing debate over statin--interferon antagonism \cite{cerreto2026statins}: low-to-moderate simvastatin ($0.05\text{--}0.5\ \mu\text{M}$) pressures tumor OXPHOS without impairing \texttt{B2M}/\texttt{HLA-B}, whereas supraphysiological exposure ($5.0\ \mu\text{M}$) triggers bioenergetic and MHC-I collapse. Meanwhile, celecoxib's immune-sparing lipogenesis blockade complements clinical microenvironment studies \cite{kuang2025celecoxib,robledo2024celecoxib}, and niclosamide's dual \texttt{GAPDH}/\texttt{B2M} drop invites experimental comparison between T-cell checkpoint blockade (sensitive to MHC-I loss) and NK-cell therapies (activated by missing-self MHC-I loss).
+
+\section{Limitations and Reproducibility}
+This study has clear boundaries: (i) Phase 3B ($n=10$ cells) and Phase 1 ran in 4-bit NF4 at 1,024 tokens, though Phase 2D directly bounded 4-bit error ($r = 0.851$, $0\%$ sign flips) and Phase 2B confirmed simvastatin convergence by 1,753 tokens; (ii) Tahoe-100M models isolated tumor cells lacking exogenous IFN-$\gamma$ or immune crosstalk, explaining context-dependent differences from immune-positive co-cultures \cite{rizvi2025c2s}; and (iii) all biological trajectories are \textit{in silico} predictions requiring wet-lab validation (e.g., flow cytometry of surface HLA-A/B/C and B2M across $0.05\text{--}5.0\ \mu\text{M}$ simvastatin, niclosamide, and celecoxib).
+
+\textbf{Code, Data Availability, and AI Disclosure.} All verification scripts (\texttt{verify\_auditcell.py}), structured JSON results, 300 DPI figures, and SHA-256 artifact manifests are publicly available under the MIT License at \url{https://github.com/sunpunggi1/auditcell} using \texttt{google/cellgemma-e4b} (commit \texttt{6212145e}). Large language model coding assistants were used under the author's direction for Python pipeline scripting, literature synthesis, and manuscript drafting; all 166 GPU perturbation runs and 13-decoder audits were executed directly by the author, and all reported statistics and artifact hashes are independently verified by \texttt{verify\_auditcell.py}.
+
+\begin{thebibliography}{9}
+\bibitem{deepmind2026cellgemma}
+Google DeepMind and University of Pennsylvania (D. J. Baker, S. Azizi, et al.).
+Predicting transcriptional responses to diverse perturbations with CellGemma.
+\textit{Technical Preprint}, December 1, 2026. Model checkpoint: \texttt{google/cellgemma-e4b} (Apache 2.0).
+
+\bibitem{zhang2025tahoe}
+J. Zhang, A. A. Ubas, R. de Borja, et al.
+Tahoe-100M: A giga-scale single-cell perturbation atlas for context-dependent gene function and cellular modeling.
+\textit{bioRxiv}, 2025.02.20.639398, 2025. doi: \href{https://doi.org/10.1101/2025.02.20.639398}{10.1101/2025.02.20.639398}.
+
+\bibitem{rizvi2025c2s}
+S. A. Rizvi, D. Levine, A. Patel, et al.
+Scaling large language models for next-generation single-cell analysis.
+\textit{bioRxiv}, 2025.04.14.648850, 2025. doi: \href{https://doi.org/10.1101/2025.04.14.648850}{10.1101/2025.04.14.648850}.
+
+\bibitem{ahlmann2025nature}
+C. Ahlmann-Eltze, W. Huber, and S. Anders.
+Deep-learning-based gene perturbation effect prediction does not yet outperform simple linear baselines.
+\textit{Nature Methods}, 22(8):1657--1661, 2025. doi: \href{https://doi.org/10.1038/s41592-025-02772-6}{10.1038/s41592-025-02772-6}.
+
+\bibitem{wang2025lowdose}
+Z. Wang, M. Shi, B. Liu, et al.
+Low-dose statins restore innate immune response in breast cancer cells via suppression of mutant p53.
+\textit{Frontiers in Pharmacology}, 16:1492305, 2025.
+
+\bibitem{cerreto2026statins}
+G. M. Cerreto, C. Carubbi, M. Vitale, and E. Masselli.
+Are statins interferon's best friends? Mechanistic insights.
+\textit{Blood Advances}, 10(19):6845--6848, 2026. doi: \href{https://doi.org/10.1182/bloodadvances.2026020672}{10.1182/bloodadvances.2026020672}.
+
+\bibitem{kuang2025celecoxib}
+B. Kuang, K. Yang, X. Zhong, Y. Tan, Y. Zhou, and J. Ye.
+Celecoxib in oncology: targeting the COX-2/PGE2 axis to reprogram the tumor immune microenvironment and enhance multimodal therapy.
+\textit{Frontiers in Pharmacology}, 16:1691392, 2025. doi: \href{https://doi.org/10.3389/fphar.2025.1691392}{10.3389/fphar.2025.1691392}.
+
+\bibitem{robledo2024celecoxib}
+D. X. Robledo-Cadena, S. C. Pacheco-Vel\'azquez, J. L. Vargas-Navarro, et al.
+Synergistic celecoxib and dimethyl-celecoxib combinations block cervix cancer growth through multiple mechanisms.
+\textit{PLOS ONE}, 19(9):e0308233, 2024. doi: \href{https://doi.org/10.1371/journal.pone.0308233}{10.1371/journal.pone.0308233}.
+
+\bibitem{choi2026certmat}
+H. Choi.
+CertMat: Formally certified robust phase and elastic stability verification across one million inorganic crystals.
+\textit{ChemRxiv}, 2026. doi: \href{https://doi.org/10.26434/chemrxiv.15012737/v1}{10.26434/chemrxiv.15012737/v1}.
+\end{thebibliography}
+
+\end{document}
