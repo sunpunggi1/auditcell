@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+title: "AuditCell: Forensic Auditing of the CellGemma Virtual Cell Foundation Model — Serialization Fragility, Null-Perturbation Drift, Quantization Fidelity, and Calibrated Drug Repurposing"
+message: "If you use AuditCell or cite its forensic audit findings, please cite the ChemRxiv preprint below."
+type: software
+authors:
+  - family-names: Choi
+    given-names: Hyungyu
+    orcid: "https://orcid.org/0009-0003-8621-9870"
+    affiliation: "Independent Researcher"
+repository-code: "https://github.com/sunpunggi1/auditcell"
+url: "https://doi.org/10.26434/chemrxiv.15013466/v1"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-07"
+preferred-citation:
+  type: article
+  title: "AuditCell: Forensic Auditing of the CellGemma Virtual Cell Foundation Model — Serialization Fragility, Null-Perturbation Drift, Quantization Fidelity, and Calibrated Drug Repurposing"
+  authors:
+    - family-names: Choi
+      given-names: Hyungyu
+      orcid: "https://orcid.org/0009-0003-8621-9870"
+      affiliation: "Independent Researcher"
+  year: 2026
+  month: 12
+  journal: "ChemRxiv"
+  doi: "10.26434/chemrxiv.15013466/v1"
+  url: "https://chemrxiv.org/doi/full/10.26434/chemrxiv.15013466/v1"
