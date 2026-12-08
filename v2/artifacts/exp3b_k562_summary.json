@@ -1,0 +1,33 @@
+{
+  "n_runs": 260,
+  "regime_means": {
+    "KG": {
+      "n_res": 889.75,
+      "cos_mean_delta": 0.6223,
+      "l2_vs_md": 2.0389
+    },
+    "NoKG": {
+      "n_res": 899.1417,
+      "cos_mean_delta": 0.6651,
+      "l2_vs_md": 2.0719
+    },
+    "Null": {
+      "n_res": 871.35,
+      "cos_mean_delta": 0.6671,
+      "l2_vs_md": 2.0291
+    }
+  },
+  "kg_vs_nokg_mean": {
+    "r_res": 0.2309,
+    "r_full": 0.5443,
+    "jac100": 0.1766,
+    "sign_flip_pct": 11.941
+  },
+  "kg_vs_ntc_mean": {
+    "r_res": 0.1242,
+    "r_full": 0.494,
+    "jac100": 0.0942
+  },
+  "n_replogle_gt_targets_scored": 0,
+  "replogle_gt_scorecards": []
+}

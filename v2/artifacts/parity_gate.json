@@ -1,0 +1,53 @@
+{
+  "gpu": "NVIDIA L4",
+  "vram_gb": 22.03,
+  "precision": "bfloat16",
+  "max_new_tokens": 2048,
+  "certified_batch_size": 1,
+  "timings": {
+    "bs1_sec": 1209.04,
+    "bs2_sec": 747.85,
+    "bs4_sec": 446.56
+  },
+  "gates": [
+    {
+      "batch_size": 2,
+      "n_probes": 8,
+      "passed": false,
+      "exact_text_match_rate": 0.0,
+      "mean_r_res": 0.908794,
+      "min_r_res": 0.798462,
+      "mean_r_full": 0.935245,
+      "min_r_full": 0.843664,
+      "mean_jac100": 0.8031,
+      "max_sign_flip_pct": 0.3546,
+      "max_abs_lfc_diff": 0.263093,
+      "failed_reasons": [
+        "mean_r_res=0.90879 < 0.995",
+        "min_r_res=0.79846 < 0.985",
+        "mean_r_full=0.93525 < 0.995",
+        "max_abs_lfc_diff=0.26309 > 0.02"
+      ]
+    },
+    {
+      "batch_size": 4,
+      "n_probes": 8,
+      "passed": false,
+      "exact_text_match_rate": 0.0,
+      "mean_r_res": 0.890961,
+      "min_r_res": 0.764937,
+      "mean_r_full": 0.922505,
+      "min_r_full": 0.818712,
+      "mean_jac100": 0.7691,
+      "max_sign_flip_pct": 0.59,
+      "max_abs_lfc_diff": 0.503368,
+      "failed_reasons": [
+        "mean_r_res=0.89096 < 0.995",
+        "min_r_res=0.76494 < 0.985",
+        "mean_r_full=0.92251 < 0.995",
+        "max_sign_flip_pct=0.590% > 0.5%",
+        "max_abs_lfc_diff=0.50337 > 0.02"
+      ]
+    }
+  ]
+}

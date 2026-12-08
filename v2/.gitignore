@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+paper/*.log
+paper/*.aux
+paper/*.out
+paper/*.toc
+paper/*.bbl
+paper/*.blg

@@ -1,0 +1,6 @@
+{
+  "n_runs": 90,
+  "within_tahoe_orig_3seed_mean_r_res": 0.7154,
+  "cross_tahoe_vs_kek_mean_r_res": 0.3772,
+  "cross_tahoe_vs_rand1_mean_r_res": 0.2835
+}

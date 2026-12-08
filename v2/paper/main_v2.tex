@@ -1,0 +1,380 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=0.88in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{array}
+\usepackage{xurl}
+\usepackage{multirow}
+\usepackage{caption}
+
+\captionsetup{font=small,labelfont=bf}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{AuditCell V2: End-to-End Mechanistic Auditing of CellGemma --- SMILES Serialization Non-Invariance, Residual Sparsity, Stage 2 Sign Inversion, and External Reference Alignment}}
+\author{Hyungyu Choi\\
+\small Independent Researcher \quad|\quad ORCID: \href{https://orcid.org/0009-0003-8621-9870}{0009-0003-8621-9870}\\
+\small Code \& Sealed Artifacts: \url{https://github.com/sunpunggi1/auditcell}\\
+\small December 2026}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Virtual cell foundation models such as Google DeepMind's \texttt{CellGemma} (\texttt{google/cellgemma-e4b}) couple an autoregressive language model with a lightweight Stage 2 expression decoder and a dataset-wide mean baseline. Although prior work audited small-scale prompt sensitivity and truncation artifacts (AuditCell V1; ChemRxiv \texttt{10.26434/chemrxiv.15013466/v1}), it remained unknown how each pipeline stage---input chemical serialization, autoregressive gene-token generation under a fixed token budget, Stage 2 sign decoding, and zero-floor baseline clipping---individually shapes transcriptome predictions and downstream statistical inference. Here we present \textbf{AuditCell V2}, a fail-closed, end-to-end mechanistic audit of pinned \texttt{google/cellgemma-e4b} (commit \texttt{6212145e}) spanning 1,758 sealed experimental rows (\textbf{1,736 independent GPU inference runs}---1,720 in official \texttt{bfloat16} plus 16 in 4-bit NF4---and 22 explicitly flagged duplicate clones in Exp 2) plus 24 batch-parity probes (\texttt{max\_new\_tokens=2048}) across 30 chemically diverse compounds, $n=100$ fixed-prompt Tahoe inputs, 12 K562 CRISPR targets, and a 15-compound 4-bit NF4 benchmark. We establish five primary findings:
+\textbf{(i) Batch-Size Parity Failure at \texttt{bs=2,4}:} an 8-probe L4 parity gate rejected batched left-padded inference (\texttt{bs=2}: 0/8 exact text matches, mean residual $r=0.909$; \texttt{bs=4}: 0/8, $r=0.891$), forcing \texttt{certified\_batch\_size=1}, under which 60 designated non-cloned duplicate comparison pairs in the sealed logs matched 60/60 decoded texts across 44 unique prompt configurations (42 in Exp 2 plus 2 DMSO inputs);
+\textbf{(ii) Pervasive SMILES Serialization Non-Invariance (Exp 2):} across 30 compounds $\times$ 6 round-trip-verified exact-isomer SMILES variants plus a separate \texttt{NoStereo} ablation control (422 sealed greedy rows / 400 non-cloned GPU runs + 90 stochastic runs), chemically identical serializations collapsed mean residual correlation versus \texttt{Tahoe\_Orig} to $r_{\mathrm{res}}=0.406$ (\texttt{RDKit\_Arom}), $0.457$ (\texttt{RDKit\_Kekul\'e}), and $0.323\text{--}0.345$ (\texttt{Rand1}--\texttt{Rand3}), diverging sharply between aromatic ($n=19$: $0.336$ vs. $0.418$) and non-aromatic ($n=11$: identical $0.526$) compounds; drug-level ($n=30$) output discordance ($1 - r_{\mathrm{res}}$) tracked string and token edit distances (\texttt{BPE Lev} $\rho=0.517$, permutation $p=0.0036$, 95\% CI $[0.18, 0.74]$; \texttt{BPE Jaccard} $\rho=0.580$; \texttt{Char Lev} $\rho=0.562$; unique 278-row sensitivity \texttt{Char} $\rho=0.596$ vs. \texttt{BPE} $\rho=0.510$), persisted under \texttt{temperature=0.7} 3-seed sampling ($0.7154$ within-string vs. $0.3772/0.2835$ cross-string), and recurred in named Celecoxib prompts differing only in Kekul\'e ring numbering and sulfonamide atom order (0/10 exact matches, mean $r_{\mathrm{res}}=0.2858$, mean Stage 1 token sign-flip $16.07\%$);
+\textbf{(iii) External A549 Reference Alignment, Clipping Decomposition, and Residual Sparsity (Exp 1):} averaging 10 unannotated control inputs per compound against concentration-matched Tahoe-100M A549 (\texttt{ACH-000681}) pseudobulk Top-50 $|\log_2\text{FC}|$ reference genes showed \texttt{CellGemma Raw} ($r=0.0785$) trailing unclipped \texttt{MeanDelta} ($0.1668$; $\Delta r=-0.0884$, $p=0.00711$), while differing only slightly and non-significantly from zero-floor \texttt{Clipped MeanDelta} ($0.0854$; $\Delta r=-0.0069$, 95\% CI $[-0.0233, +0.0075]$, 2W/22T/6L, $p=0.2076$), and still trailing \texttt{Clipped MeanDelta} on significant reference genes ($\Delta r=-0.0308$, $p=0.00299$). Across 1,500 Top-50 slots, decoded residuals were non-zero in only $26/1{,}500$ slots ($1.73\%$; 22/30 drugs constant zero), yielding $21/26$ ($80.77\%$) conditional directional agreement ($21/1{,}500=1.40\%$ overall; $22/22=100.0\%$ under \texttt{clamp\_sign=True});
+\textbf{(iv) Stage 2 Sign-Inversion Contamination and Token-Cap Asymmetry (Exp 3A):} across $n=100$ unannotated inputs in \texttt{bfloat16}, unconstrained Stage 2 decoding produced sign violations in 600/600 greedy rows (88,554 total inversions, max $+0.1802$; \texttt{HLA-B} max $+0.0630$), flipping 40/92 ($43.5\%$) of \texttt{Niclo 5.0}'s \texttt{-B2M} tokens to positive values and shifting \texttt{Niclo vs. DMSO} Wilcoxon $p$ by six orders of magnitude ($7.89\times 10^{-4} \to 3.50\times 10^{-10}$) once \texttt{clamp\_sign=True} was enforced (\texttt{Simva 5.0}: $2\uparrow \to 0\uparrow$), while 2,048-token cap saturation varied dramatically by condition (\texttt{Cele} 95/100, \texttt{Simva 5.0} 29/100, \texttt{DMSO} 0/100); and
+\textbf{(v) Cross-Modality Prompt Sensitivity and 4-bit Quantization Scope (Exp 3B \& 4):} K562 CRISPR prompts (12 targets $\times$ 10 inputs, 0 Replogle GT targets scored, 202/260 cap hits) showed severe KG-ablation drift ($r_{\mathrm{res}}=0.2309$), whereas single-input (\texttt{C4}) 15-compound 4-bit NF4 inference yielded mean $r_{\mathrm{res}}=0.7653$ (max Stage 1 token sign-flip $1.826\%$ over commonly emitted genes, 10/15 A549 Top-50 GT ties). All 24 V2 artifacts and figures are SHA-256 sealed, with non-decoder statistics independently recomputed by an offline fail-closed CLI and decoder-dependent sensitivity outputs locked alongside their build notebooks.
+\end{abstract}
+
+\noindent\textbf{Keywords:} CellGemma, virtual cell auditing, SMILES serialization invariance, residual sparsity, Stage 2 sign inversion, Tahoe-100M, fail-closed verification.
+
+\section{Introduction}
+Foundation models trained on giga-scale single-cell perturbation atlases such as the Tahoe-100M dataset \cite{zhang2025tahoe}---including C2S-Scale \cite{rizvi2025c2s} and Google DeepMind's open-weight \texttt{CellGemma} (\texttt{google/cellgemma-e4b}) \cite{deepmind2026cellgemma}---frame cellular perturbation prediction as conditional sequence generation over ranked gene tokens. In CellGemma, a multimodal Gemma 4 language model ingests a textual perturbation header (drug name, SMILES string, and concentration, or CRISPR target and knowledge-graph sentence) alongside ranked control and mean-shifted baseline gene lists, outputs signed residual gene tokens (\texttt{+GENE}/\texttt{-GENE}), and reconstructs continuous log-expression through a pretrained Stage 2 multilayer perceptron (\texttt{ExpressionDecoder}) added to a zero-floored dataset-wide baseline and clipped again at zero.
+
+Recent independent benchmarking of single-cell perturbation predictors has demonstrated that apparent accuracy gains can collapse against simple linear or mean-shift baselines \cite{ahlmann2025nature}. In our initial forensic audit (AuditCell V1 \cite{choi2026auditcellv1}, inspired by fail-closed verification in computational materials science \cite{choi2026certmat}), 166 seed-locked runs across 5 drugs and all 13 Stage 2 decoders identified truncation coupling distortion, null-perturbation non-inversion, 12/12 SMILES dominance over drug names, severe SMILES serialization fragility, and strong 6-drug 4-bit NF4 fidelity. However, V1 left five foundational questions unresolved:
+\begin{enumerate}
+  \item \textbf{Generalizability and Mechanism of SMILES Non-Invariance:} Does serialization fragility generalize beyond 5 drugs to a 30-compound diverse library, how does it stratify across aromatic versus non-aromatic structures, and how strongly does output discordance associate with tokenization and character-level edit distances at the independent drug level?
+  \item \textbf{External Wet-Lab Reference Alignment and Clipping Decomposition:} How do CellGemma predictions compare against concentration-matched external Tahoe-100M pseudobulk references relative to unclipped and zero-floor clipped mean-shift baselines, and how much of the apparent gap stems from baseline clipping versus residual token sparsity?
+  \item \textbf{Stage 2 Sign-Inversion Contamination at Scale:} V1 noticed a minor boundary artifact in 2 cells where low-ranked \texttt{-B2M} tokens decoded to tiny positive residuals. When evaluated across 100 inputs in official \texttt{bfloat16} at a 2,048-token budget, how widespread is Stage 2 sign inversion, and can it materially alter downstream hypothesis-test $p$-values?
+  \item \textbf{Execution Determinism under Batched Inference:} Can left-padded batching (\texttt{bs=2,4}) preserve numerical and token-level parity with single-sample (\texttt{bs=1}) greedy decoding, or does batching silently perturb predictions?
+  \item \textbf{Cross-Modality Prompt Sensitivity and Expanded Quantization Scope:} How does 4-bit NF4 fidelity behave across a broader 15-compound panel, and how severe are knowledge-graph ablation drift and 2,048-token cap saturation in K562 CRISPR prompts?
+\end{enumerate}
+
+To answer these questions without conflating model behavior with unverified biological claims, \textbf{AuditCell V2} performs an end-to-end mechanistic decomposition of the exact same pinned model checkpoint (\texttt{google/cellgemma-e4b}, commit \texttt{6212145e}) across four coupled pipeline stages: \textit{input serialization}, \textit{autoregressive token generation (sparsity and observed 2,048-token cap saturation)}, \textit{Stage 2 sign decoding (\texttt{clamp\_sign})}, and \textit{zero-floor baseline clipping}. Rather than treating the model as a black box, we quantify how each stage behaves in isolation and in combination across external reference alignment and downstream paired inference.
+
+\section{Methods}
+
+\subsection{Model Provenance, Hardware, and Fail-Closed Parity Gate}
+All 1,758 sealed experimental rows (\textbf{1,736 independent GPU inference runs}---1,720 in official \texttt{bfloat16} and 16 in 4-bit NF4---plus 22 explicitly flagged duplicate clones in Exp 2 carrying \texttt{dedup\_source\_run\_key}) and 24 parity-gate probes pinned Hugging Face model \texttt{google/\allowbreak cellgemma-e4b} (commit SHA \texttt{6212145e\allowbreak 0131d374\allowbreak 4171739e\allowbreak a5232afc\allowbreak 6aaa7c76}) and \texttt{controls\_\allowbreak sample.json} (100 Tahoe control inputs $\times$ 19,720 genes; 100 K562 control inputs $\times$ 18,238 genes). Critically, \texttt{controls\_sample.json} provides control expression matrices without cell-line metadata; all Tahoe inputs (\texttt{C0}--\texttt{C99}) are therefore treated as unannotated model inputs rather than cell-line-stratified biological cohorts. Official \texttt{bfloat16} experiments ran on NVIDIA L4 (22.0 GB VRAM) and A100 GPUs with \texttt{max\_new\_tokens=2048}; 4-bit NormalFloat (\texttt{nf4}, \texttt{bnb\_4bit\_compute\_dtype=torch.bfloat16} via \texttt{bitsandbytes} \cite{dettmers2023qlora}) ran on NVIDIA L4.
+
+Before launching bulk experiments, we implemented a fail-closed \textbf{batch-size parity gate} on NVIDIA L4 (\texttt{bfloat16}, greedy decoding, \texttt{max\_new\_tokens=2048}) comparing left-padded \texttt{bs=2} and \texttt{bs=4} against reference \texttt{bs=1} across 8 diverse probes. Passing required mean residual Pearson $r_{\mathrm{res}} \ge 0.995$, minimum $r_{\mathrm{res}} \ge 0.985$, mean full-transcriptome $r_{\mathrm{full}} \ge 0.995$, maximum Stage 1 token sign-flip rate $\le 0.5\%$, and maximum $|\Delta\text{LFC}| \le 0.02$. Both batched regimes failed decisively (Section~\ref{sec:parity}), locking all V2 experiments to \texttt{certified\_batch\_size=1}.
+
+To audit single-sample determinism within the sealed JSONL records, \texttt{audit\_bs1\_determinism()} evaluated 60 designated non-cloned comparison pairs sharing identical \texttt{(compound, cell\_idx, SMILES)} strings: \texttt{NoStereo} vs. \texttt{RDKit\_Arom} (42 pairs) and \texttt{PubChem\_Kek} vs. \texttt{RDKit\_Arom} (16 pairs, which share the same \texttt{RDKit\_Arom} reference outputs and therefore span 42 unique Exp 2 \texttt{(drug, cell, SMILES)} combinations), plus Exp 1 vs. Exp 2 \texttt{DMSO} (2 pairs on \texttt{C0, C4}), totaling 60 comparison pairs across 44 unique prompt configurations. Note that in the current distributable NB1 notebook, re-running from scratch deduplicates identical SMILES strings via a single GPU forward pass plus explicit cloning (\texttt{dedup\_source\_run\_key}) to save compute, and \texttt{audit\_bs1\_determinism()} automatically excludes cloned rows.
+
+\subsection{Stage 2 Reconstruction, Clipping Decomposition, and \texttt{clamp\_sign} Sensitivity}
+For control expression $x_{\mathrm{ctrl}} \in \mathbb{R}_{\ge 0}^{G}$ and dataset-wide prior $\Delta_{\mathrm{global}} \in \mathbb{R}^{G}$, CellGemma sequentially computes the zero-floored baseline $\hat{x}_{\mathrm{base}}$ and then adds the Stage 2 residual $r_{\mathrm{MLP}} \in \mathbb{R}^{G}$ before a second zero-floor clip:
+\begin{equation}
+  \hat{x}_{\mathrm{base}} = \max\!\left(0,\; x_{\mathrm{ctrl}} + \Delta_{\mathrm{global}}\right), \qquad
+  \hat{x}_{\mathrm{pred}} = \max\!\left(0,\; \hat{x}_{\mathrm{base}} + r_{\mathrm{MLP}}\right),
+  \label{eq:recon}
+\end{equation}
+where $r_{\mathrm{MLP}}$ is zero for unemitted genes and evaluated by the 12-feature Stage 2 MLP for emitted \texttt{+GENE} ($\mathrm{is\_up}=1$) and \texttt{-GENE} ($\mathrm{is\_up}=0$) tokens (using $\hat{x}_{\mathrm{base},g}$ as the baseline expression feature). Because $\hat{x}_{\mathrm{base}}$ is floored at zero prior to adding $r_{\mathrm{MLP}}$, Eq.~\eqref{eq:recon} differs from a single outer clip whenever $x_{\mathrm{ctrl},g} + \Delta_{\mathrm{global},g} < 0$ and $r_{\mathrm{MLP},g} > 0$. Full and residual log-fold changes are
+\begin{equation}
+  \mathrm{LFC}_{\mathrm{full}} = \hat{x}_{\mathrm{pred}} - x_{\mathrm{ctrl}}, \qquad
+  \mathrm{LFC}_{\mathrm{res}} = \hat{x}_{\mathrm{pred}} - \hat{x}_{\mathrm{base}}.
+  \label{eq:lfc}
+\end{equation}
+Crucially, because $\hat{x}_{\mathrm{base}}$ clips negative entries of $x_{\mathrm{ctrl}} + \Delta_{\mathrm{global}}$ at zero, the \textbf{Unclipped MeanDelta} baseline ($\Delta_{\mathrm{global}}$) differs algebraically from the \textbf{Clipped MeanDelta} baseline ($\hat{x}_{\mathrm{base}} - x_{\mathrm{ctrl}}$) whenever $x_{\mathrm{ctrl},g} + \Delta_{\mathrm{global},g} < 0$. Comparing \texttt{CellGemma\_Raw} ($\mathrm{LFC}_{\mathrm{full}}$) against both baselines isolates the effect of zero-floor clipping from the LLM's generated residual tokens.
+
+Second, because the official Stage 2 \texttt{ExpressionDecoder.forward()} does not enforce sign preservation on the decoded residual $r_{\mathrm{MLP},g}$, a low-ranked \texttt{-GENE} token can decode to $r_{\mathrm{MLP},g} > 0$ (or a \texttt{+GENE} token to $r_{\mathrm{MLP},g} < 0$). We audit these sign violations in both Exp 1 and Exp 3A and conduct a formal \textbf{\texttt{clamp\_sign=True} sensitivity analysis} matching our implementation (\texttt{sign\_tol}$=10^{-6}$): any decoded residual opposing its emitted token sign by more than $10^{-6}$ ($r_{\mathrm{MLP},g} < -10^{-6}$ for \texttt{+GENE}; $r_{\mathrm{MLP},g} > +10^{-6}$ for \texttt{-GENE}) is zeroed prior to applying Eq.~\eqref{eq:recon}.
+
+\subsection{Experimental Suite (Experiments 1--4)}
+\begin{itemize}
+  \item \textbf{Exp 1 (External Tahoe-100M A549 Reference Alignment, 310 runs):} We selected 30 chemically diverse compounds from Tahoe-100M (19 aromatic, 11 non-aromatic) using greedy fingerprint spread, executed 10 unannotated control inputs (\texttt{C0}--\texttt{C9}) per drug plus 10 \texttt{DMSO} runs in \texttt{bfloat16} greedy mode (\texttt{bs=1}), and averaged predicted LFC profiles across the 10 inputs. Predictions were aligned against concentration-matched Tahoe-100M A549 (\texttt{ACH-000681}) pseudobulk differential expression profiles (30/30 concentration-matched drugs; 0/10 verified A549 inputs); when multiple rows existed for the same drug, concentration, and gene (occurring in 9/30 drugs), NB0 aggregated per-gene reference values using the median $\log_2\text{FC}$ and minimum $p_{\mathrm{adj}}$ across rows. Six predictors were evaluated: \texttt{Zero\_Change}, \texttt{Mean\_\allowbreak Delta\_\allowbreak Global} (Unclipped), \texttt{Mean\_\allowbreak Delta\_\allowbreak Global\_\allowbreak Clipped}, \texttt{CellGemma\_\allowbreak Raw}, \texttt{CellGemma\_\allowbreak Residual}, and \texttt{CellGemma\_\allowbreak VehicleCal} ($\mathrm{LFC}_{\mathrm{drug}} - \mathrm{LFC}_{\mathrm{DMSO}}$) across four gene sets: reference Top-50 and Top-100 by $|\log_2\text{FC}|$, reference significant genes (aggregated minimum $p_{\mathrm{adj}} < 0.05$), and all aligned genes. Because zero-variance constant residual vectors have undefined Pearson $r$, we strictly separate non-constant subsets (\texttt{strict}, marking constant vectors as \texttt{NA}) from 0-imputed scoring ($r=0.0$), and report directional agreement with both its conditional emitted denominator and its full 1,500-slot denominator.
+  \item \textbf{Exp 2 (30-Drug SMILES Serialization Audit \& Edit-Distance Association, 512 sealed rows / 490 GPU runs):} For all 30 compounds on \texttt{C0} and \texttt{C4} (422 sealed greedy rows including 2 \texttt{DMSO}: 400 independent GPU runs plus 22 explicitly flagged clones---16 \texttt{NoStereo} and 6 \texttt{PubChem\_Kek}---identical to \texttt{RDKit\_Arom}), we generated 6 round-trip-verified exact-isomer SMILES representations (\texttt{Tahoe\_Orig}, \texttt{RDKit\_Arom}, \texttt{PubChem\_Kek} via RDKit \texttt{kekuleSmiles=\allowbreak True} denoted \texttt{RDKit\_\allowbreak Kekul\'e}, and three deterministic atom-renumbered random SMILES \texttt{Rand1}--\texttt{Rand3}; 180/180 canonical/InChI round-trip verified) plus a separate stereochemistry-ablation control (\texttt{NoStereo}, 30 entries; differs from \texttt{RDKit\_Arom} on only 1/30 drug, Canagliflozin, and excluded from primary edit-distance analyses). Prompts were name-blinded (\texttt{Unknown\_\allowbreak Compound}) to isolate SMILES structure. We additionally ran a 10-drug $\times$ 3-variant (\texttt{Tahoe\_Orig}, \texttt{PubChem\_Kek}, \texttt{Rand1}) $\times$ 3-seed stochastic control at \texttt{temperature=0.7} on \texttt{C4} (90 runs), plus an unplanned real-world named control comparing Exp 1 vs. Exp 3A \texttt{Celecoxib} ($5.0\ \mu\text{M}$, \texttt{C0}--\texttt{C9}). Primary statistical inference aggregated output discordance ($1 - r_{\mathrm{res}}$) and normalized distance metrics (Gemma BPE token Levenshtein, BPE multiset Jaccard, character Levenshtein, token length ratio) to the independent drug level ($n=30$) using two-sided 10,000-permutation Spearman $\rho$ tests and 10,000-resample 95\% bootstrap CIs, repeated on the unique-SMILES sensitivity subset (278 rows / 30 drugs after removing duplicate non-aromatic \texttt{PubChem\_Kek}==\texttt{RDKit\_Arom} rows) and stratified by aromaticity (19 aromatic vs. 11 non-aromatic).
+  \item \textbf{Exp 3A ($n=100$ Fixed-Prompt Model-Behavior Case Study, 660 runs):} Six fixed prompts (\texttt{DMSO 0.05}, \texttt{Simva 0.05/0.5/5.0}, \texttt{Niclo 5.0}, \texttt{Cele 5.0}\ $\mu\text{M}$) were evaluated across all 100 unannotated Tahoe inputs (\texttt{C0}--\texttt{C99}, 600 greedy \texttt{bf16} runs) plus a matched \texttt{C0}--\texttt{C9} \texttt{temperature=0.7} subset (60 runs). Thirteen prespecified paired hypotheses across \texttt{B2M}, \texttt{HLA-B}, \texttt{GAPDH}, and pathway modules (\texttt{Immune\_Vis}, \texttt{Mito\_OXPHOS}, \texttt{Lipid\_Synth}) were tested via two-sided paired Wilcoxon signed-rank tests (SciPy \texttt{zero\_method="wilcox"}), 10,000-resample bootstrap 95\% CIs (\texttt{seed=2026}), Cohen's $d_z$, and Benjamini--Hochberg FDR \cite{benjamini1995fdr}, computed under both default (\texttt{clamp\_sign=False}) and sign-clamped (\texttt{clamp\_sign=True}) Stage 2 decoding.
+  \item \textbf{Exp 3B (K562 CRISPR Prompt Sensitivity, 260 runs) \& Exp 4 (4-bit NF4 Fidelity, 16 runs):} Exp 3B evaluated 12 K562 targets (\texttt{MYC}, \texttt{HSPA5}, \texttt{EIF3A}, \texttt{RPL5}, \texttt{RPS6}, \texttt{HSPD1}, \texttt{PSMA1}, \texttt{ATP5F1A}, \texttt{DDX3X}, \texttt{SF3B1}, \texttt{CDK9}, \texttt{BCR}) across 10 K562 inputs with (\texttt{KG}, $n=120$) and without (\texttt{NoKG}, $n=120$) official knowledge-graph sentences, plus 2 inert controls (\texttt{CRISPR\_NTC}, \texttt{CRISPR\_FakeGene}, $n=10$ each); Replogle K562 wet-lab profiles \cite{replogle2022cell} were not available in the local bundle (0 targets scored). Exp 4 compared greedy 4-bit NF4 (16 runs: 15 diverse compounds plus \texttt{DMSO}) against \texttt{bfloat16} on a single input (\texttt{C4}). Throughout AuditCell V2 (Exp 2, Exp 3B, Exp 4, and the parity gate), \textbf{sign-flip percentage} (\texttt{sign\_flip\_pct}) is defined strictly as the fraction of genes \textit{emitted in both compared Stage 1 token outputs} whose \textbf{generated \texttt{+}/\texttt{-} token signs} disagree (distinct from Stage 2 numeric sign inversion).
+\end{itemize}
+
+\subsection{Fail-Closed Verification Architecture}
+All 24 V2 release files (16 artifacts + 8 PNG/PDF figures) are locked in \texttt{SHA256SUMS\_V2.txt} while preserving V1's 20/20 \texttt{SHA256SUMS.txt} untouched. We distinguish clearly among three verification layers:
+\begin{enumerate}
+  \item \textbf{Cryptographic Hash Locking:} \texttt{SHA256SUMS.txt} (20 V1 files) and \texttt{SHA256SUMS\_V2.txt} (24 V2 files) lock byte-level artifact and figure integrity.
+  \item \textbf{Offline Row-Based Recomputation (\texttt{verify\_\allowbreak auditcell\_\allowbreak v2.py --mode full}):} verifies all V1 20/20 and V2 24/24 hashes, AST syntax and embedded byte hashes (\texttt{\_EMBEDDED\_\allowbreak SOURCES}) across all 13 Colab notebooks, JSONL corruption/duplicate-free integrity (0 corrupt lines, 0 duplicate \texttt{run\_key}s across all 1,758 sealed rows), strict nonzero vs. zero $p$-value comparison, and non-decoder recomputation of Exp 1 paired comparisons/sparsity/\texttt{clamp\_false}, Exp 2 drug-level 300-row/278-row/aromaticity statistics, Exp 3A \texttt{clamp\_false} Wilcoxon/BH-FDR, \texttt{B2M} firing, 2,048-token cap rates, Exp 3B row counts and group mean \texttt{l2\_vs\_md}, Exp 4 summaries, and sealed \texttt{bs=1} 60-pair text determinism.
+  \item \textbf{Decoder-Weight Sealed Outputs:} outputs requiring execution of pinned Stage 2 weights (\texttt{model.\allowbreak safetensors})---specifically Exp 1 \texttt{clamp\_true} (computed in \textbf{NB2}) and Exp 3A \texttt{clamp\_true} plus \texttt{decoder\_\allowbreak crosscheck\_\allowbreak audit} (computed in \textbf{NB4}, confirming 0/310 Exp 1 token/violation mismatches and $7.99\times 10^{-7}$ max absolute score error across 660 Exp 3A rows between local NumPy and Colab PyTorch)---are sealed during notebook execution and checked by the offline CLI for schema, tolerance bounds, cross-file consistency, and SHA-256 locks. Likewise, Exp 3B \texttt{KG/NoKG} residual correlation ($r_{\mathrm{res}}=0.2309$) is computed in \textbf{NB3} and SHA-256 locked in \texttt{exp3b\_k562\_summary.json} (the offline CLI verifies its SHA-256 lock alongside Exp 3B row counts and group mean \texttt{l2\_vs\_md}, without re-decoding $r_{\mathrm{res}}$).
+\end{enumerate}
+
+\section{Results}
+
+\subsection{Fail-Closed Parity Gate and Token-Budget Saturation}
+\label{sec:parity}
+On NVIDIA L4 (\texttt{bfloat16}, \texttt{max\_new\_tokens=2048}), left-padded batched inference failed every correlation and magnitude threshold in the 8-probe parity gate (\textbf{Table~\ref{tab:parity}}). Both \texttt{bs=2} and \texttt{bs=4} achieved \textbf{0/8 ($0.0\%$)} exact decoded text matches against \texttt{bs=1}, dropping mean $r_{\mathrm{res}}$ to $0.9088$ (min $0.7985$) and $0.8910$ (min $0.7649$), with maximum $|\Delta\text{LFC}|$ reaching $0.2631$ and $0.5034$, respectively (and \texttt{bs=4} exceeding the $0.5\%$ sign-flip cap at $0.590\%$). Accordingly, all V2 experiments enforced \texttt{certified\_batch\_size=1}, under which sealed duplicate prompts achieved \textbf{60/60 ($100.0\%$)} exact text matches across 44 unique prompt configurations (42 in Exp 2 plus 2 DMSO inputs).
+
+Auditing generated token lengths across all 7 experimental cohorts (\textbf{Table~\ref{tab:parity}}) further revealed widespread, condition-dependent saturation of the 2,048-token budget: \textbf{131/310 ($42.3\%$)} in Exp 1, \textbf{142/422 ($33.6\%$; 136/400 = $34.0\%$ non-cloned GPU runs)} in Exp 2 greedy, \textbf{29/90 ($32.2\%$)} in Exp 2 stochastic, \textbf{130/600 ($21.7\%$)} in Exp 3A greedy, \textbf{11/60 ($18.3\%$)} in Exp 3A stochastic, \textbf{202/260 ($77.7\%$)} in Exp 3B K562, and \textbf{8/16 ($50.0\%$; 8/15 drug runs in NF4 and 8/15 in \texttt{bf16}, with 7/15 overlapping)} in Exp 4. Because Stage 2 list-length coupling scales decoded magnitudes \cite{choi2026auditcellv1} and unemitted genes beyond 2,048 tokens are never observed, all downstream absence-of-firing observations must be interpreted strictly within the 2,048-token budget.
+
+\begin{table}[t]
+\centering
+\caption{Fail-closed L4 batch-parity gate (\texttt{bfloat16}, 8 probes, \texttt{max\_new\_tokens=2048}) and 2,048-token cap saturation rates across all seven sealed V2 cohorts (1,758 sealed rows / 1,736 non-cloned GPU runs).}
+\label{tab:parity}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+\multicolumn{7}{l}{\textbf{(a) Batch-Size Parity Gate vs. \texttt{bs=1} (NVIDIA L4, \texttt{bfloat16}, 8 Probes)}} \\
+\midrule
+Batch Size & Exact Match & Mean $r_{\mathrm{res}}$ (Min) & Mean $r_{\mathrm{full}}$ & Max Token Flip & Max $|\Delta\text{LFC}|$ & Gate Status (Time) \\
+\midrule
+\texttt{bs=1} (ref.) & 60/60 sealed$^*$ & 1.0000 & 1.0000 & 0.000\% & 0.0000 & \textbf{CERTIFIED} (1,209 s) \\
+\texttt{bs=2} & 0/8 (0.0\%) & 0.9088 (0.7985) & 0.9352 & 0.355\% & 0.2631 & FAIL (748 s) \\
+\texttt{bs=4} & 0/8 (0.0\%) & 0.8910 (0.7649) & 0.9225 & 0.590\% & 0.5034 & FAIL (447 s) \\
+\midrule
+\multicolumn{7}{l}{\textbf{(b) 2,048-Token Cap Hit Rates Across Sealed V2 Experimental Cohorts (1,758 Sealed Rows; 1,736 GPU Runs)}} \\
+\midrule
+Cohort & Exp 1 Tahoe & Exp 2 Greedy$^\ddagger$ & Exp 2 Stoch. & Exp 3A Greedy / Stoch. & Exp 3B K562 & Exp 4 (4-bit)$^\dagger$ \\
+\midrule
+Cap Hits ($n/N$) & 131/310 & 142/422 (136/400) & 29/90 & 130/600 / 11/60 & 202/260 & 8/16 (8/15 drugs) \\
+Rate (\%) & 42.26\% & 33.65\% (34.00\%) & 32.22\% & 21.67\% / 18.33\% & 77.69\% & 50.00\% (53.33\%) \\
+\bottomrule
+\end{tabular}}
+\par\vspace{2pt}\raggedright\scriptsize $^*$Sealed \texttt{bs=1} text determinism across 60 designated non-cloned duplicate comparison pairs (\texttt{NoStereo} vs. \texttt{RDKit\_Arom} 42 + \texttt{Kekul\'e} vs. \texttt{RDKit\_Arom} 16 = 42 unique Exp 2 combinations, plus 2 Exp 1 vs. Exp 2 \texttt{DMSO} pairs = 44 unique prompt configurations). $^\ddagger$Exp 2 greedy contains 400 non-cloned GPU runs (136/400 cap hits) plus 22 explicitly cloned rows (16 \texttt{NoStereo}, 6 \texttt{PubChem\_Kek}). $^\dagger$Exp 4 totals 16 NF4 rows (15 drugs + 1 \texttt{DMSO}, 558 tokens); 8/15 drug runs hit the 2,048 cap in each precision (7/15 overlapping; \texttt{Celecoxib} NF4-only, \texttt{Fusidic acid} \texttt{bf16}-only).
+\end{table}
+
+\subsection{Experiment 1: External A549 Reference Alignment, Clipping Decomposition, and Residual Sparsity}
+Evaluating the 10-input mean predictions (unannotated cell-line inputs) against concentration-matched Tahoe-100M A549 (\texttt{ACH-000681}) pseudobulk reference Top-50 $|\log_2\text{FC}|$ genes uncovered a two-part mechanistic decomposition (\textbf{Figure~\ref{fig:exp1}} and \textbf{Table~\ref{tab:exp1}}). First, although \texttt{CellGemma\_Raw} ($r=0.0785$) significantly trailed \textbf{Unclipped \texttt{MeanDelta}} ($0.1668$; paired $\Delta r = -0.0884$, 95\% CI $[-0.1474, -0.0298]$, 9W/0T/21L, Wilcoxon $p=0.00711$), matching the zero-floor clipping operator via \textbf{Clipped \texttt{MeanDelta}} ($0.0854$) explained nearly the entire Top-50 difference: \texttt{Raw vs. Clipped} yielded $\Delta r = -0.0069$ (95\% CI $[-0.0233, +0.0075]$, 2W/22T/6L, $p=0.2076$). Thus, on Top-50 reference genes, zero-floor clipping---not LLM residual noise---drove the headline penalty against unclipped \texttt{MeanDelta}, yet CellGemma still provided no demonstrated advantage over \texttt{Clipped MeanDelta}. Across broader gene sets, \texttt{Raw} also failed to outperform \texttt{Clipped MeanDelta} and remained significantly worse on reference significant genes ($p_{\mathrm{adj}} < 0.05$: $0.2274$ vs. $0.2581$, $\Delta r = -0.0308$, 7W/0T/23L, $p=0.00299$) and marginally below on all aligned genes ($0.0681$ vs. $0.0751$, $\Delta r = -0.0070$, $p=0.07672$).
+
+Second, the 22 ties in \texttt{Raw vs. Clipped} expose extreme \textbf{residual token sparsity} on high-magnitude reference genes. Across all $30 \times 50 = 1{,}500$ Top-50 reference slots, CellGemma emitted a residual token in only \textbf{27/1,500 slots ($1.80\%$)}, and one emitted token (\texttt{Daptomycin: -CACNA2D4}) was subsequently clipped to $0.0$ by the zero floor $\max(0, \hat{x}_{\mathrm{base}} + r_{\mathrm{MLP}})$ (where $x_{\mathrm{ctrl}}=0$, $\hat{x}_{\mathrm{base}}=0$, and $r_{\mathrm{MLP}}<0$), leaving only \textbf{26/1,500 ($1.73\%$)} non-zero decoded Top-50 residuals concentrated in just \textbf{8/30 drugs} (22/30 drugs emitted zero non-zero Top-50 residuals, making \texttt{Residual} and \texttt{VehicleCal} constant-zero vectors). On the strict non-constant 8-drug subset, \texttt{CellGemma\_Residual} ($0.1496$) still trailed unclipped \texttt{MeanDelta} ($0.2748$; $\Delta r = -0.1253$, 95\% CI $[-0.2159, -0.0338]$, 1W/0T/7L, $p=0.03906$). Reporting directional agreement strictly with denominators illustrates why sparsity must accompany accuracy: under default decoding (\texttt{clamp\_sign=False}), conditional emitted directional accuracy was \textbf{$21/26 = 80.77\%$} (drug-mean $89.17\%$ across $n=8$), whereas full-slot directional coverage was \textbf{$21/1{,}500 = 1.40\%$}. Enforcing \texttt{clamp\_sign=True} zeroed 4 sign-inverted \texttt{Fusidic acid} Top-50 slots (\texttt{ZNF439}, \texttt{IQCC}, \texttt{TNF}, \texttt{TAC1}; reducing non-zero slots from 26 to 22) while correcting 1 sign-inverted \texttt{Digitoxin} slot (\texttt{STON1}, reference $\log_2\text{FC}=-5.51$, whose 10-input mean flipped from $+0.0033$ to $-0.0011$), raising conditional directional agreement to \textbf{$22/22 = 100.0\%$} ($22/1{,}500 = 1.47\%$ overall) and modestly improving all-gene and significant-gene correlations (\textbf{Table~\ref{tab:exp1}}). Note also that only 119/1,500 Top-50 reference slots satisfied $p_{\mathrm{adj}} < 0.05$ in the A549 pseudobulk table (15/30 drugs had 0 significant genes inside Top-50 $|\log_2\text{FC}|$).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig_v2_1_ground_truth_baselines.pdf}
+  \caption{\textbf{Experiment 1: External Tahoe-100M A549 Top-50 $|\log_2\text{FC}|$ reference correlation and clipping decomposition.} \textbf{(a)} Drug-level Top-50 reference Pearson $r$ across unclipped \texttt{MeanDelta}, zero-floor \texttt{Clipped MeanDelta}, \texttt{CellGemma Raw} ($n=30$), and strict non-constant \texttt{Residual}/\texttt{VehicleCal} subsets ($n=8$; 22/30 drugs emit 0 non-zero Top-50 residuals). \textbf{(b)} Paired drug-level $\Delta r$ with sealed 10,000-resample 95\% bootstrap CIs, showing that matching zero-floor clipping shrinks \texttt{Raw}'s gap from $-0.088$ ($p=0.0071$) to $-0.007$ ($p=0.2076$, 2W/22T/6L).}
+  \label{fig:exp1}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Experiment 1 external reference alignment (10-input mean vs. concentration-matched Tahoe-100M A549 \texttt{ACH-000681} pseudobulk, $n=30$ drugs) across four gene sets under default (\texttt{clamp\_sign=False}) and sign-clamped (\texttt{clamp\_sign=True}) Stage 2 decoding.}
+\label{tab:exp1}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Gene Set & Unclipped MD & Clipped MD & Raw (\texttt{F}/\texttt{T}) & Residual (\texttt{F}/\texttt{T}) & VCal (\texttt{F}/\texttt{T}) & Raw vs. Unclip. $\Delta r$ ($p$, \texttt{F}) & Raw vs. Clip. $\Delta r$ ($p$, \texttt{F}) \\
+\midrule
+Top-50 $|\log_2\text{FC}|$ & 0.1668 & 0.0854 & 0.0785 / 0.0794 & 0.0399 / 0.0412$^*$ & 0.0399 / 0.0412$^*$ & $-0.0884$ (0.00711) & $-0.0069$ (0.20758) \\
+Top-100 $|\log_2\text{FC}|$ & 0.1946 & 0.0777 & 0.0727 / 0.0735 & 0.0469 / 0.0512 & 0.0179 / 0.0239 & $-0.1219$ ($<$1e-5) & $-0.0050$ (0.47691) \\
+Sig. (min $p_{\mathrm{adj}}<0.05$) & 0.2675 & 0.2581 & 0.2274 / 0.2357 & 0.1435 / 0.1575 & 0.0613 / 0.0721 & $-0.0401$ (0.00104) & \textbf{$-0.0308$ (0.00299)} \\
+All Aligned Genes & 0.0807 & 0.0751 & 0.0681 / 0.0710 & 0.0416 / 0.0465 & 0.0218 / 0.0258 & $-0.0126$ (0.01454) & $-0.0070$ (0.07672) \\
+\midrule
+\multicolumn{8}{l}{\textbf{Top-50 Residual Sparsity \& Directional Accuracy (Exact Denominators):}} \\
+\multicolumn{8}{l}{Emitted slots: $27/1{,}500$ ($1.80\%$; 1 zero-floor clipped: \texttt{Daptomycin: -CACNA2D4}); non-zero decoded slots: $26/1{,}500$ ($1.73\%$; 8/30 drugs).} \\
+\multicolumn{8}{l}{\texttt{clamp\_sign=False}: conditional $21/26$ ($80.77\%$), full-slot $21/1{,}500$ ($1.40\%$). \texttt{clamp\_sign=True}: conditional $22/22$ ($100.0\%$), full-slot $22/1{,}500$ ($1.47\%$).} \\
+\bottomrule
+\end{tabular}}
+\par\vspace{2pt}\raggedright\scriptsize $^*$0-imputed mean across $n=30$; on the strict non-constant subset ($n=8$, NA$=22$), \texttt{Residual}/\texttt{VCal} mean $r$ is $0.1496$ (\texttt{F}: $\Delta r = -0.1253$, $p=0.03906$) and $0.1545$ (\texttt{T}: $\Delta r = -0.1203$) vs. unclipped \texttt{MeanDelta} $0.2748$. All $\Delta r$ ($p$) columns report default \texttt{clamp\_sign=False} (\texttt{F}) paired comparisons.
+\end{table}
+
+\subsection{Experiment 2: SMILES Serialization Non-Invariance and Edit-Distance Association}
+Our strongest and most general finding is pervasive SMILES serialization non-invariance across 30 chemically diverse compounds in official \texttt{bfloat16} (\textbf{Figure~\ref{fig:exp2}} and \textbf{Table~\ref{tab:exp2}}). Relative to the dataset's native \texttt{Tahoe\_Orig} SMILES, merely re-serializing the exact same molecular graph reduced mean residual Pearson correlation to \textbf{$r_{\mathrm{res}}=0.4057$} for \texttt{RDKit\_Arom} (mean sign-flip $10.37\%$), \textbf{$0.4574$} for \texttt{RDKit\_Kekul\'e} ($9.38\%$), and \textbf{$0.3232\text{--}0.3454$} across valid randomized SMILES \texttt{Rand1}--\texttt{Rand3} (mean sign-flips $14.81\%\text{--}18.83\%$).
+
+Stratifying by molecular aromaticity revealed the structural origin of the canonical-format gap (\textbf{Table~\ref{tab:exp2}}a): among the \textbf{19 aromatic compounds}, \texttt{RDKit\_Arom} (lowercase aromatic notation) diverged much more sharply from \texttt{Tahoe\_Orig} ($r_{\mathrm{res}}=0.3362$, mean BPE Levenshtein $0.7294$) than \texttt{RDKit\_Kekul\'e} ($r_{\mathrm{res}}=0.4177$, BPE Levenshtein $0.6212$), with randomized SMILES dropping to $r_{\mathrm{res}}=0.2713\text{--}0.3106$ and sign-flips reaching $17.18\%\text{--}24.39\%$. Among the \textbf{11 non-aromatic compounds}, \texttt{RDKit\_Arom} and \texttt{RDKit\_Kekul\'e} produced identical strings and identical outputs ($r_{\mathrm{res}}=0.5258$, BPE Levenshtein $0.5331$), yet still lost nearly half of residual correlation relative to \texttt{Tahoe\_Orig} due to atom-ordering and traversal differences. Because \texttt{NoStereo} differed from \texttt{RDKit\_Arom} on only 1/30 drugs (Canagliflozin), this panel cannot support general conclusions about stereochemistry ablation.
+
+Aggregating non-identical exact-isomer rows to the independent drug level ($n=30$ drugs, 300 rows; \textbf{Figure~\ref{fig:exp2}}b and \textbf{Table~\ref{tab:exp2}}b) demonstrated a statistically significant monotonic association between SMILES edit distance and output discordance ($1 - r_{\mathrm{res}}$): normalized Gemma BPE token Levenshtein distance yielded $\rho = 0.5168$ (two-sided permutation $p=0.0036$, 95\% CI $[0.1805, 0.7427]$), while BPE multiset Jaccard ($\rho = 0.5800$, $p=0.0012$) and character-level Levenshtein ($\rho = 0.5617$, $p=0.0013$) were equally strong or stronger. Removing the 22 duplicate non-aromatic \texttt{PubChem\_Kek}==\texttt{RDKit\_Arom} rows (unique-row sensitivity: 278 rows / 30 drugs) preserved all associations and strengthened the character-level correlation (\texttt{Char Lev} $\rho = 0.5960$, $p=0.0006$ vs. \texttt{BPE Lev} $\rho = 0.5101$, $p=0.0044$). Crucially, these results establish an \textit{edit-distance association} rather than BPE-unique causality, and Stage 1 token \texttt{sign\_flip\_pct} showed no significant drug-level correlation with any distance metric ($\rho = 0.115\text{--}0.256$, minimum permutation $p = 0.1697$).
+
+Two additional controls ruled out greedy-decoding or name-blinding artifacts. First, in the 10-drug \texttt{temperature=0.7} 3-seed control on \texttt{C4} (90 runs), within-string sampling stability was $r_{\mathrm{res}}=0.7154$, whereas cross-serialization pairs yielded substantially lower mean correlations of $0.3772$ (\texttt{Tahoe\_Orig} vs. \texttt{RDKit\_Kekul\'e}) and $0.2835$ (\texttt{Tahoe\_Orig} vs. \texttt{Rand1}). Second, comparing Exp 1 and Exp 3A \texttt{Celecoxib} ($5.0\ \mu\text{M}$, \texttt{C0}--\texttt{C9}) provided a real-world \textit{named-prompt} contrast: both prompts included the exact drug name \texttt{Celecoxib} and Kekul\'e SMILES differing only in ring-closure numbering and sulfonamide atom order (\texttt{...C2=\allowbreak...N2C3=\allowbreak...S(=O)(=O)N} vs. \texttt{...C1=\allowbreak...N1C1=\allowbreak...S(N)(=O)=O}), yet produced \textbf{0/10 exact text matches}, mean \textbf{$r_{\mathrm{res}}=0.2858$} (range $0.0400\text{--}0.5339$), and mean \textbf{Stage 1 token sign-flip rate $16.07\%$} (max $30.99\%$). Note, however, that mean A549 Top-50 external reference correlation was near zero across all variants ($0.043\text{--}0.070$; \texttt{Tahoe\_Orig} $0.060$), so Exp 2 demonstrates severe \textit{internal prediction instability} rather than measurable wet-lab accuracy loss.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig_v2_2_smiles_30drugs_bpe_rootcause.pdf}
+  \caption{\textbf{Experiment 2: 30-drug SMILES serialization non-invariance and drug-level edit-distance association.} \textbf{(a)} Mean residual Pearson $r$ versus \texttt{Tahoe\_Orig} across five round-trip-verified exact-isomer variants plus the separate \texttt{NoStereo} ablation control ($n=30$ drugs, \texttt{bf16} greedy, 5,000-resample drug-level 95\% bootstrap CI); \texttt{PubChem\_Kek} denotes RDKit Kekul\'e and \texttt{NoStereo} matches \texttt{RDKit\_Arom} on 29/30 compounds. \textbf{(b)} Drug-level primary association ($n=30$ red drug means over 300 exact-isomer rows in gray; 10,000-resample 95\% bootstrap CI) between normalized Gemma BPE Levenshtein distance and output discordance ($1 - r_{\mathrm{res}}$), with aromaticity stratification and 278-row unique-SMILES sensitivity annotated below.}
+  \label{fig:exp2}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Experiment 2 summary: (a) SMILES variant means stratified by aromaticity ($n=30$ total: 19 aromatic, 11 non-aromatic); (b) independent drug-level ($n=30$) edit-distance associations for all 300 exact-isomer rows and the 278-row unique-SMILES sensitivity subset.}
+\label{tab:exp2}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+\multicolumn{8}{l}{\textbf{(a) Mean Residual Correlation ($r_{\mathrm{res}}$), Sign-Flip Rate, and BPE Distance vs. \texttt{Tahoe\_Orig}}} \\
+\midrule
+Variant & All $r_{\mathrm{res}}$ & All Flip\% & All BPE Lev & Arom. $r_{\mathrm{res}}$ ($n=19$) & Arom. Flip\% & Non-Arom. $r_{\mathrm{res}}$ ($n=11$) & Non-Arom. BPE Lev \\
+\midrule
+\texttt{RDKit\_Arom} & 0.4057 & 10.37\% & 0.6574 & 0.3362 & 9.93\% & 0.5258 & 0.5331 \\
+\texttt{RDKit\_Kekul\'e} & 0.4574 & 9.38\% & 0.5889 & 0.4177 & 8.36\% & 0.5258 & 0.5331 \\
+\texttt{NoStereo}$^*$ & 0.4128 & 10.29\% & 0.6615 & 0.3474 & 9.80\% & 0.5258 & 0.5331 \\
+\texttt{Rand1} & 0.3454 & 16.60\% & 0.6948 & 0.2743 & 24.39\% & 0.4681 & 0.6178 \\
+\texttt{Rand2} & 0.3232 & 14.81\% & 0.6955 & 0.3106 & 17.18\% & 0.3450 & 0.6171 \\
+\texttt{Rand3} & 0.3357 & 18.83\% & 0.6866 & 0.2713 & 23.98\% & 0.4468 & 0.5987 \\
+\midrule
+\multicolumn{8}{l}{\textbf{(b) Drug-Level ($n=30$) Association with Output Discordance ($1 - r_{\mathrm{res}}$) and Sign-Flip Rate}} \\
+\midrule
+Distance Metric & Target & \multicolumn{3}{c}{All Exact-Isomer Rows (300 rows / 30 drugs)} & \multicolumn{3}{c}{Unique-SMILES Sensitivity (278 rows / 30 drugs)} \\
+ & & Spearman $\rho$ & Perm. $p$ & 95\% Boot. CI & Spearman $\rho$ & Perm. $p$ & 95\% Boot. CI \\
+\midrule
+\texttt{BPE Lev} & $1 - r_{\mathrm{res}}$ & 0.5168 & 0.0036 & $[0.1805, 0.7427]$ & 0.5101 & 0.0044 & $[0.1701, 0.7283]$ \\
+\texttt{BPE Jaccard} & $1 - r_{\mathrm{res}}$ & 0.5800 & 0.0012 & $[0.2299, 0.8110]$ & 0.5386 & 0.0034 & $[0.1853, 0.7679]$ \\
+\texttt{Char Lev} & $1 - r_{\mathrm{res}}$ & 0.5617 & 0.0013 & $[0.2267, 0.7827]$ & 0.5960 & 0.0006 & $[0.2676, 0.7732]$ \\
+\texttt{Tok Len Ratio} & $1 - r_{\mathrm{res}}$ & 0.5146 & 0.0048 & $[0.1633, 0.7553]$ & 0.4954 & 0.0069 & $[0.1393, 0.7547]$ \\
+\texttt{BPE Lev} & Sign Flip\% & 0.1190 & 0.5327 & $[-0.2855, 0.5032]$ & 0.1466 & 0.4349 & $[-0.2601, 0.5241]$ \\
+\bottomrule
+\end{tabular}}
+\par\vspace{2pt}\raggedright\scriptsize $^*$\texttt{NoStereo} is a stereochemistry-ablation control (differs from \texttt{RDKit\_Arom} on 1/30 drug, Canagliflozin; excluded from panel b); Flip\% is Stage 1 generated \texttt{+}/\texttt{-} token sign-flip rate over commonly emitted genes.
+\end{table}
+
+\subsection{Experiment 3A: Fixed-Prompt \texorpdfstring{$n=100$}{n=100} Model-Behavior Case Study and Stage 2 Sign-Inversion Contamination}
+Scaling V1's fixed-prompt metabolic panel to $n=100$ unannotated Tahoe inputs in official \texttt{bfloat16} (\texttt{max\_new\_tokens=2048}) reproduced the internal prompt-response structure while exposing \textbf{Stage 2 sign inversion} as a major, previously unquantified distortion of downstream statistical inference (\textbf{Figure~\ref{fig:exp3a}} and \textbf{Table~\ref{tab:exp3a}}).
+
+Across all \textbf{600/600 greedy rows} (and 310/310 rows in Exp 1: 66,805 inversions, max $+0.1936$), unconstrained Stage 2 decoding (\texttt{clamp\_sign=False}) emitted \textbf{88,554 sign-inverted gene residuals} (maximum magnitude $+0.1802$; \texttt{HLA-B} inverted 41 times up to $+0.0630$; \texttt{B2M} inverted 42 times up to $+0.0278$). The impact on \texttt{Niclo 5.0 $\mu$M} \texttt{B2M} was striking: the LLM emitted a negative \texttt{-B2M} token in \textbf{92/100} inputs (0 \texttt{+B2M}), yet Stage 2 decoded \textbf{40/92 ($43.5\%$)} of those low-ranked \texttt{-B2M} tokens as \textit{positive} residuals relative to \texttt{DMSO} (which fired \texttt{B2M} in 0/100 inputs, retaining its $+0.0577$ prior). Enforcing \texttt{clamp\_sign=True} eliminated all 40 artifactual positive deltas ($52\downarrow / 40\uparrow / 8\text{ zero} \to 52\downarrow / 0\uparrow / 48\text{ zero}$), shifting \texttt{Niclo 5.0 vs. DMSO} Wilcoxon $p$ by \textbf{six orders of magnitude} from $7.89\times 10^{-4}$ ($d_z=-0.467$) to $3.50\times 10^{-10}$ ($d_z=-0.552$). Likewise, in \texttt{Simva 5.0 $\mu$M} (which emitted \texttt{-B2M} in 99/100 inputs), the 2 positive \texttt{B2M} deltas ($97\downarrow / 2\uparrow / 1\text{ zero}$) were pure Stage 2 sign-inversion artifacts, vanishing under \texttt{clamp\_sign=True} ($97\downarrow / 0\uparrow / 3\text{ zero}$).
+
+Meanwhile, \texttt{Simva 0.05}, \texttt{Simva 0.5}, and \texttt{Cele 5.0} fired \texttt{B2M} in 0/100 inputs (while \texttt{Cele 5.0} suppressed \texttt{Lipid\_Synth} in 98/100 inputs under \texttt{clamp\_sign=False} and 100/100 under \texttt{clamp\_sign=True}, $\Delta = -0.0408 / -0.0402$, $p \approx 4\times 10^{-18}$). Crucially, however, token-budget auditing revealed severe cap asymmetry: \textbf{Celecoxib hit the 2,048-token cap in 95/100 inputs}, compared with \textbf{29/100} for \texttt{Simva 5.0}, \textbf{4/100} for \texttt{Niclo 5.0}, \textbf{2/100} for \texttt{Simva 0.05}, and \textbf{0/100} for \texttt{Simva 0.5} and \texttt{DMSO}. In the matched \texttt{C0}--\texttt{C9} stochastic check (\texttt{temperature=0.7} vs. greedy), \texttt{Simva 5.0} \texttt{B2M} ($-0.1391$ vs. $-0.1382$, 10/10 down, $p=0.00195$) and \texttt{Cele 5.0} \texttt{Lipid\_Synth} ($-0.0444$ vs. $-0.0388$, 10/10 down, $p=0.00195$) were concordant, whereas \texttt{Niclo 5.0} \texttt{B2M} differed sharply between greedy ($3\downarrow/6\uparrow/1\text{ zero}$, $p=0.910$) and \texttt{temp=0.7} ($9\downarrow/1\uparrow$, $p=0.00977$); enforcing \texttt{clamp\_sign=True} removed the positive artifacts in both modes ($3\downarrow/0\uparrow/7\text{ zero}$, $p=0.250$ vs. $9\downarrow/0\uparrow/1\text{ zero}$, $p=0.00391$), showing that rank-dependent Stage 2 sign inversions amplified---though did not solely cause---the decoding-mode discrepancy on \texttt{C0}--\texttt{C9}. Finally, we explicitly restrict Exp 3A to a \textit{fixed-prompt model-behavior case study}: the 100 inputs lack cell-line metadata, \texttt{Cele 5.0}'s \texttt{B2M} non-firing is conditional on the 2,048-token budget and prompt SMILES, and in Tahoe-100M A549 wet-lab data \texttt{Celecoxib} \texttt{B2M} is $+0.145$ ($p_{\mathrm{adj}}=0.586$, non-significant)---precluding any claim of clinical immune preservation or drug-repurposing efficacy.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig_v2_3_repurposing_n100_stratified.pdf}
+  \caption{\textbf{Experiment 3A: Fixed-prompt $n=100$ model-behavior case study (\texttt{bfloat16}, \texttt{max\_new\_tokens=2048}) and Stage 2 sign-inversion audit.} Paired $\Delta$ LFC vs. \texttt{DMSO 0.05} $\mu$M across 100 unannotated Tahoe inputs with unified 10,000-resample 95\% bootstrap CIs (\texttt{seed=2026}) for \textbf{(a)} \texttt{B2M} (with token firing fractions) and \textbf{(b)} \texttt{Lipid\_Synth}. Bottom annotation reports condition-specific 2,048-token cap hits (\texttt{Cele} 95/100, \texttt{Simva 5.0} 29/100, \texttt{DMSO} 0/100) and the six-order-of-magnitude $p$-value shift in \texttt{Niclo vs. DMSO} under \texttt{clamp\_sign=True}.}
+  \label{fig:exp3a}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Experiment 3A paired $n=100$ hypothesis tests (\texttt{bfloat16} greedy, \texttt{max\_new\_tokens=2048}), contrasting default Stage 2 decoding (\texttt{clamp\_sign=False}) against sign-clamped decoding (\texttt{clamp\_sign=True}).}
+\label{tab:exp3a}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+Comparison (vs. Ref.) & Metric & \texttt{F}: $\Delta$ Mean (95\% CI) & \texttt{F}: $\downarrow/\uparrow/0$ & \texttt{F}: Wilcoxon $p$ & \texttt{T}: $\Delta$ Mean & \texttt{T}: $\downarrow/\uparrow/0$ & \texttt{T}: Wilcoxon $p$ \\
+\midrule
+\texttt{Simva 5.0} vs. \texttt{0.5} & \texttt{B2M} & $-0.1397$ $[-0.1545,-0.1247]$ & 97/2/1 & $6.24\times 10^{-18}$ & $-0.1397$ & 97/0/3 & $1.22\times 10^{-17}$ \\
+\texttt{Simva 5.0} vs. \texttt{0.5} & \texttt{HLA-B} & $-0.1197$ $[-0.1310,-0.1085]$ & 96/0/4 & $1.78\times 10^{-17}$ & $-0.1197$ & 96/0/4 & $1.78\times 10^{-17}$ \\
+\texttt{Simva 5.0} vs. \texttt{0.5} & \texttt{Immune\_Vis} & $-0.0250$ $[-0.0283,-0.0217]$ & 97/3/0 & $5.60\times 10^{-18}$ & $-0.0262$ & 99/1/0 & $4.81\times 10^{-18}$ \\
+\texttt{Simva 5.0} vs. \texttt{0.5} & \texttt{Mito\_OXPHOS} & $-0.0387$ $[-0.0470,-0.0304]$ & 90/10/0 & $4.80\times 10^{-13}$ & $-0.0417$ & 91/9/0 & $1.06\times 10^{-13}$ \\
+\texttt{Simva 5.0} vs. \texttt{DMSO} & \texttt{B2M} & $-0.1397$ $[-0.1545,-0.1247]$ & 97/2/1 & $6.24\times 10^{-18}$ & $-0.1397$ & 97/0/3 & $1.22\times 10^{-17}$ \\
+\texttt{Simva 5.0} vs. \texttt{DMSO} & \texttt{Mito\_OXPHOS} & $-0.1262$ $[-0.1338,-0.1189]$ & 100/0/0 & $3.90\times 10^{-18}$ & $-0.1310$ & 100/0/0 & $3.90\times 10^{-18}$ \\
+\texttt{Niclo 5.0} vs. \texttt{DMSO} & \texttt{B2M} & $-0.0261$ $[-0.0375,-0.0156]$ & \textbf{52/40/8} & \textbf{$7.89\times 10^{-4}$} & $-0.0297$ & \textbf{52/0/48} & \textbf{$3.50\times 10^{-10}$} \\
+\texttt{Niclo 5.0} vs. \texttt{DMSO} & \texttt{GAPDH} & $-0.2317$ $[-0.2502,-0.2125]$ & 99/1/0 & $4.14\times 10^{-18}$ & $-0.2310$ & 99/0/1 & $5.70\times 10^{-18}$ \\
+\texttt{Cele 5.0} vs. \texttt{DMSO} & \texttt{B2M} & $0.0000$ $[0.0000,0.0000]$ & 0/0/100 & $1.0000$ & $0.0000$ & 0/0/100 & $1.0000$ \\
+\texttt{Cele 5.0} vs. \texttt{DMSO} & \texttt{Lipid\_Synth} & $-0.0408$ $[-0.0446,-0.0371]$ & 98/2/0 & $4.27\times 10^{-18}$ & $-0.0402$ & 100/0/0 & $3.90\times 10^{-18}$ \\
+\texttt{Cele 5.0} vs. \texttt{Simva 5.0} & \texttt{B2M} & $+0.1397$ $[+0.1247,+0.1545]$ & 2/97/1 & $6.24\times 10^{-18}$ & $+0.1397$ & 0/97/3 & $1.22\times 10^{-17}$ \\
+\texttt{Cele 5.0} vs. \texttt{Simva 5.0} & \texttt{Immune\_Vis} & $+0.0290$ $[+0.0256,+0.0324]$ & 1/99/0 & $4.81\times 10^{-18}$ & $+0.0303$ & 1/99/0 & $4.40\times 10^{-18}$ \\
+\bottomrule
+\end{tabular}}
+\par\vspace{2pt}\raggedright\scriptsize Note: \texttt{Simva 0.05 vs. DMSO} \texttt{B2M} is identically $0.0000$ ($0/0/100$, $p=1.0$) in both modes. All BH-FDR values across the 13 tests remain $<10^{-3}$ (\texttt{F}) and $<10^{-9}$ (\texttt{T}) for every non-null comparison.
+\end{table}
+
+\subsection{Experiments 3B and 4: K562 CRISPR Prompt Sensitivity and 4-bit NF4 Fidelity}
+In \textbf{Exp 3B} (K562 CRISPR, 12 targets $\times$ 10 inputs, 260 greedy runs; \textbf{Figure~\ref{fig:exp3b4}}a and \textbf{Table~\ref{tab:exp3b4}}), CellGemma exhibited pronounced prompt sensitivity and persistent null-perturbation amplification. Removing official knowledge-graph sentences (\texttt{KG} vs. \texttt{NoKG}) dropped mean residual correlation across all 120 target--input pairs to \textbf{$r_{\mathrm{res}}=0.2309$} (full $r=0.5443$, Top-100 signed Jaccard $0.1766$, mean Stage 1 token sign-flip $11.94\%$), close to the \texttt{KG} vs. \texttt{NTC} contrast ($r_{\mathrm{res}}=0.1242$). Both inert controls---non-targeting control (\texttt{CRISPR\_NTC}, $n=10$: mean 872.9 emitted genes, cosine with \texttt{mean\_delta\_global} $0.7020$, L2 ratio $1.9916\times$) and fabricated \texttt{CRISPR\_FakeGene} ($n=10$: 869.8 genes, cosine $0.6321$, L2 ratio $2.0666\times$)---exhibited observed mean perturbation norms comparable to active \texttt{KG} ($2.0389\times$) and \texttt{NoKG} ($2.0719\times$) knockdowns. Moreover, \textbf{202/260 ($77.69\%$)} K562 runs hit the 2,048-token cap. Because Replogle K562 wet-lab profiles were not scored (0 targets), Exp 3B characterizes internal prompt sensitivity rather than CRISPR prediction accuracy.
+
+In \textbf{Exp 4} (15 compounds evaluated on single input \texttt{C4} in \texttt{bfloat16} vs. 4-bit NF4 greedy; \textbf{Figure~\ref{fig:exp3b4}}b and \textbf{Table~\ref{tab:exp3b4}}), 4-bit NF4 achieved a mean residual correlation of \textbf{$r_{\mathrm{res}}=0.7653$} (range $0.4649$ for fusidic acid to $0.9041$ for atazanavir; mean full $r=0.8387$). Eleven of fifteen compounds had $0.00\%$ Stage 1 token sign flips over commonly emitted genes, while four exhibited small non-zero flip rates (\texttt{Everolimus} $1.826\%$, \texttt{Celecoxib} $0.971\%$, \texttt{Talc} $0.581\%$, \texttt{Canagliflozin} $0.258\%$). On A549 Top-50 external reference correlation, \texttt{bf16} and 4-bit NF4 tied on \textbf{10/15 compounds} (largely reflecting shared zero Top-50 residual coverage), and 8/15 compounds hit the 2,048-token cap in each precision (7/15 overlapping; \texttt{Celecoxib} NF4-only, \texttt{Fusidic acid} \texttt{bf16}-only). While lower than V1's 6-drug subset ($r_{\mathrm{res}}=0.851$, 0\% flips), the observed mean residual correlation of 4-bit NF4 on \texttt{C4} ($0.7653$) was substantially higher than the observed means under cross-serialization SMILES drift ($0.323\text{--}0.457$) and K562 KG ablation ($0.231$), noting that these panels evaluate distinct inputs and perturbation sets.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig_v2_4_crispr_and_quantization.pdf}
+  \caption{\textbf{Experiments 3B and 4: K562 CRISPR prompt sensitivity and 15-compound 4-bit NF4 fidelity.} \textbf{(a)} L2 norm ratio vs. \texttt{mean\_delta\_global} across K562 \texttt{KG} ($n=120$), \texttt{NoKG} ($n=120$), \texttt{Null: NTC} ($n=10$), and \texttt{Null: FakeGene} ($n=10$), with 202/260 runs hitting the 2,048-token cap and 0 Replogle GT targets scored. \textbf{(b)} Residual Pearson $r$ (\texttt{bf16} vs. 4-bit NF4 greedy) across 15 compounds on single input \texttt{C4} (mean $r=0.765$, max Stage 1 token sign-flip $1.83\%$ over commonly emitted genes, 10/15 A549 Top-50 GT ties, 8/15 cap hits in each precision).}
+  \label{fig:exp3b4}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Descriptive cross-regime summary of observed residual correlations ($r_{\mathrm{res}}$) and Stage 1 token sign-flip rates in AuditCell V2 (official \texttt{bfloat16} at \texttt{bs=1}, \texttt{max\_new\_tokens=2048}, except where noted). Each row reflects its stated experimental unit.}
+\label{tab:exp3b4}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Audit Regime & Experimental Unit & Mean $r_{\mathrm{res}}$ & Range / Stratum & Token Flip\%$^*$ (Type) \\
+\midrule
+\texttt{bs=1} Determinism & 60 sealed pairs (44 unique) & 1.0000 & 1.0000 & 0.00\% (max) \\
+Batch Parity (\texttt{bs=2} / \texttt{4}) & 8 probes (L4 \texttt{bf16}) & 0.9088 / 0.8910 & 0.7985 / 0.7649 (min) & 0.35\% / 0.59\% (max) \\
+\textbf{4-bit NF4 vs. \texttt{bf16} (Exp 4)} & \textbf{15 drugs $\times$ \texttt{C4} (1 input)} & \textbf{0.7653} & \textbf{0.4649--0.9041} & \textbf{1.83\% (max)} \\
+\texttt{temp=0.7} 3-Seed (Exp 2) & 10 drugs $\times$ \texttt{C4} (within) & 0.7154 & --- & --- \\
+\midrule
+SMILES: \texttt{RDKit\_Kekul\'e} (Exp 2) & 30 drugs $\times$ 2 inputs & 0.4574 & 0.418 arom. / 0.526 non & 9.38\% (mean) \\
+SMILES: \texttt{RDKit\_Arom} (Exp 2) & 30 drugs $\times$ 2 inputs & 0.4057 & 0.336 arom. / 0.526 non & 10.37\% (mean) \\
+SMILES: \texttt{Rand1}--\texttt{Rand3} (Exp 2) & 30 drugs $\times$ 2 inputs $\times$ 3 & 0.323--0.345 & 0.271--0.311 (arom.) & 14.81--18.83\% (mean) \\
+Named Celecoxib Kekul\'e & Exp 1 vs. Exp 3A (\texttt{C0}--\texttt{C9}) & 0.2858 & 0.0400--0.5339 & 30.99\% max / 16.07\% mean \\
+CRISPR K562 \texttt{KG} vs. \texttt{NoKG} & 12 targets $\times$ 10 inputs & 0.2309 & --- & 11.94\% (mean) \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}\raggedright\scriptsize $^*$Stage 1 generated \texttt{+}/\texttt{-} token sign-flip rate over genes emitted in both compared outputs; (max) vs. (mean) explicitly noted. Exp 4: 10/15 A549 Top-50 GT ties, 8/15 cap hits in each precision (7/15 overlap). Exp 3B: 0 Replogle GT targets scored, 202/260 cap hits.
+\end{table}
+
+\section{Discussion}
+AuditCell V2 examines four coupled pipeline stages inside a single open-weight virtual cell model. First, \textbf{among our small-molecule drug perturbations, input SMILES serialization produced far larger observed internal prediction drift} ($r_{\mathrm{res}}=0.286\text{--}0.457$) than 4-bit NF4 quantization ($0.765$ on \texttt{C4}), stochastic \texttt{temperature=0.7} sampling ($0.715$), or left-padded batching ($0.891\text{--}0.909$), while prompt-context ablation in the genetic K562 CRISPR modality (\texttt{KG} vs. \texttt{NoKG}, $r_{\mathrm{res}}=0.231$) exhibited an even larger observed drop. Because character-level Levenshtein distance ($\rho=0.562$ all-row; $0.596$ unique-row) tracks discordance at least as tightly as Gemma BPE distance ($\rho=0.517$ / $0.510$), the fragility reflects surface-string dependence in the fine-tuned sequence model rather than an isolated tokenizer quirk, and it persists even when the drug's canonical name is explicitly supplied in the prompt (Celecoxib $r_{\mathrm{res}}=0.2858$).
+
+Second, \textbf{autoregressive token sparsity and baseline clipping shaped external A549 reference alignment (observed within the 2,048-token budget)}: on concentration-matched Tahoe-100M A549 Top-50 $|\log_2\text{FC}|$ reference genes, CellGemma emits non-zero decoded residuals on only $1.73\%$ ($26/1{,}500$) of slots, leaving 22/30 compounds identical to zero-floor \texttt{Clipped MeanDelta}. Consequently, comparing \texttt{CellGemma\_Raw} solely against unclipped \texttt{MeanDelta} conflates a $-0.0815$ zero-floor clipping penalty with model error, whereas the clipping-matched comparison ($\Delta r=-0.0069$, 95\% CI $[-0.0233, +0.0075]$, $p=0.2076$) neither establishes equivalence nor demonstrates improvement over \texttt{Clipped MeanDelta}, while \texttt{Raw} trails \texttt{Clipped MeanDelta} on significant reference genes ($\Delta r=-0.0308$, $p=0.00299$). Because we evaluated a single fixed 2,048-token budget, our experiment documents high cap saturation rather than causally identifying how larger budgets would change external correlation. Third, \textbf{unconstrained Stage 2 decoding silently flips low-ranked negative tokens into positive shifts}: in Exp 3A, 43.5\% of \texttt{Niclo 5.0}'s \texttt{-B2M} tokens inverted sign, attenuating a $p=3.50\times 10^{-10}$ signal by six orders of magnitude to $p=7.89\times 10^{-4}$ and amplifying the matched $n=10$ decoding-mode discrepancy.
+
+These mechanistic findings translate into four concrete engineering standards for virtual cell foundation models:
+\begin{enumerate}
+  \item \textbf{Ship Version-Locked Canonicalizers and Audit Serialization Invariance:} Model releases consuming SMILES or knowledge-graph prompts must publish exact preprocessing contracts (RDKit version, Kekul\'e vs. aromatic flags, atom numbering) and incorporate SMILES enumeration during training or inference-time ensembling.
+  \item \textbf{Enforce \texttt{clamp\_sign=True} in Stage 2 Decoders and Report Token-Cap Rates:} Adding a one-line sign projection to \texttt{ExpressionDecoder} eliminates all 88,554 Exp 3A and 66,805 Exp 1 sign inversions without retraining, raising Exp 1 conditional Top-50 directional agreement from $21/26$ ($80.8\%$) to $22/22$ ($100.0\%$) and preventing artifactual $p$-value attenuation. Studies must also report condition-wise \texttt{max\_new\_tokens} saturation rates alongside gene-firing claims.
+  \item \textbf{Report Clipping-Matched Baselines and Explicit Denominators:} External perturbation benchmarks should evaluate both unclipped and zero-floor clipped mean-shift baselines, separate strict non-constant correlations from 0-imputed scores, and report conditional directional accuracy alongside full-slot coverage denominators.
+  \item \textbf{Gate Batched Inference Fail-Closed:} Because left-padded \texttt{bs=2,4} broke exact text parity (0/8) on NVIDIA L4, throughput optimizations (batching, FlashAttention variants, quantization) must pass quantitative residual-correlation and sign-flip parity gates against \texttt{bs=1} before scientific use.
+\end{enumerate}
+
+\section{Limitations, Scope Boundaries, and Reproducibility}
+To prevent over-interpretation, we emphasize six explicit boundaries of AuditCell V2:
+\begin{enumerate}
+  \item \textbf{Unannotated Control Inputs in External Alignment (Exp 1):} Although 30/30 compounds matched Tahoe-100M A549 (\texttt{ACH-000681}) reference concentrations, 0/10 unique model inputs had verified A549 cell-line labels, and only 119/1,500 Top-50 $|\log_2\text{FC}|$ reference slots satisfied $p_{\mathrm{adj}}<0.05$ (15/30 drugs had 0; in 9/30 drugs, per-gene references aggregated multiple rows via median $\log_2\text{FC}$ and minimum $p_{\mathrm{adj}}$). Exp 1 therefore measures \textit{external A549 reference alignment of 10-input mean predictions}, not matched-lineage predictive accuracy.
+  \item \textbf{Associational Edit-Distance Analysis and Stereochemistry Coverage (Exp 2):} Drug-level edit-distance correlations across all four distance metrics in Table~\ref{tab:exp2}b ($\rho=0.4954\text{--}0.5960$) do not prove BPE-unique causality, Stage 1 token \texttt{sign\_flip\_pct} was not significantly correlated with edit distance, external wet-lab accuracy did not systematically degrade across variants (all $r \approx 0.04\text{--}0.07$), and \texttt{NoStereo} differed on only 1/30 drug.
+  \item \textbf{Fixed-Prompt Model Behavior, Not Therapeutic Evidence (Exp 3A):} Exp 3A's $n=100$ represents 100 unannotated model inputs under fixed prompts and a 2,048-token budget (where \texttt{Celecoxib} hit the cap in 95/100 runs); no biological immune-sparing, dose-response, or drug-repurposing efficacy claim is made.
+  \item \textbf{Unscored CRISPR Ground Truth (Exp 3B):} Exp 3B scored 0 Replogle wet-lab targets and captures internal K562 prompt sensitivity and null amplification under 77.7\% token-cap saturation.
+  \item \textbf{Single-Input Quantization Scope (Exp 4):} Exp 4 evaluated 15 compounds on a single control input (\texttt{C4}) at \texttt{bs=1}; generalization across diverse cells and lower-bit regimes remains to be benchmarked.
+  \item \textbf{Verification Scope:} Offline \texttt{verify\_\allowbreak auditcell\_\allowbreak v2.py --mode full} independently recomputes all 24 SHA-256 locks, 13-notebook AST and embedded byte hashes, non-decoder Exp 1--4 summaries (for Exp 3B, row counts and group mean \texttt{l2\_vs\_md}), and \texttt{clamp\_false} tests; validates schema, tolerance bounds, and cross-file consistency of NB2/NB4 decoder-sealed \texttt{clamp\_true} and \texttt{decoder\_\allowbreak crosscheck\_\allowbreak audit} outputs (reproducible with pinned \texttt{model.\allowbreak safetensors}); and locks NB3-computed Exp 3B \texttt{KG/NoKG} $r_{\mathrm{res}}=0.2309$ via SHA-256 in \texttt{exp3b\_k562\_summary.json}.
+\end{enumerate}
+
+\textbf{Code, Data Availability, and AI Disclosure.} All V2 Python modules (\texttt{v2/\allowbreak auditcell\_\allowbreak v2/}), 13 self-contained Colab notebooks (\texttt{v2/\allowbreak notebooks/}), 40 CPU unit tests (\texttt{v2/\allowbreak tests/}), fail-closed CLI (\texttt{v2/\allowbreak verify\_\allowbreak auditcell\_\allowbreak v2.py}), sealed JSON/JSONL/CSV artifacts, 300 DPI PNG and vector PDF figures, and \texttt{SHA256SUMS\_\allowbreak V2.txt} (24/24 locked) alongside untouched V1 assets (\texttt{SHA256SUMS.txt}, 20/20) are publicly available under the MIT License at \url{https://github.com/sunpunggi1/auditcell}. Large language model coding assistants were used under the author's direction for pipeline refactoring, test engineering, cross-auditing, and manuscript drafting; all GPU perturbation runs, decoder audits, and fail-closed verification checks were executed and verified against sealed artifacts.
+
+\begin{thebibliography}{10}
+\bibitem{deepmind2026cellgemma}
+Google DeepMind, Google Research, University of Pennsylvania, and University of Michigan.
+CellGemma: Predicting transcriptional responses to diverse perturbations.
+\textit{Model Release and Technical Report}, December 2026. Hugging Face checkpoint: \texttt{google/cellgemma-e4b} (Apache 2.0, pinned commit \texttt{6212145e}).
+
+\bibitem{choi2026auditcellv1}
+H. Choi.
+AuditCell: Forensic auditing of the CellGemma virtual cell foundation model --- serialization fragility, null-perturbation drift, quantization fidelity, and calibrated drug repurposing.
+\textit{ChemRxiv}, 2026. doi: \href{https://doi.org/10.26434/chemrxiv.15013466/v1}{10.26434/chemrxiv.15013466/v1}.
+
+\bibitem{zhang2025tahoe}
+J. Zhang, A. A. Ubas, R. de Borja, et al.
+Tahoe-100M: A giga-scale single-cell perturbation atlas for context-dependent gene function and cellular modeling.
+\textit{bioRxiv}, 2025.02.20.639398, 2025. doi: \href{https://doi.org/10.1101/2025.02.20.639398}{10.1101/2025.02.20.639398}.
+
+\bibitem{rizvi2025c2s}
+S. A. Rizvi, D. Levine, A. Patel, et al.
+Scaling large language models for next-generation single-cell analysis.
+\textit{bioRxiv}, 2025.04.14.648850, 2025. doi: \href{https://doi.org/10.1101/2025.04.14.648850}{10.1101/2025.04.14.648850}.
+
+\bibitem{ahlmann2025nature}
+C. Ahlmann-Eltze, W. Huber, and S. Anders.
+Deep-learning-based gene perturbation effect prediction does not yet outperform simple linear baselines.
+\textit{Nature Methods}, 22(8):1657--1661, 2025. doi: \href{https://doi.org/10.1038/s41592-025-02772-6}{10.1038/s41592-025-02772-6}.
+
+\bibitem{replogle2022cell}
+J. M. Replogle, R. A. Saunders, A. N. Pogson, et al.
+Mapping information-rich genotype-phenotype landscapes with genome-scale Perturb-seq.
+\textit{Cell}, 185(14):2559--2575.e28, 2022. doi: \href{https://doi.org/10.1016/j.cell.2022.05.013}{10.1016/j.cell.2022.05.013}.
+
+\bibitem{dettmers2023qlora}
+T. Dettmers, A. Pagnoni, A. Holtzman, and L. Zettlemoyer.
+QLoRA: Efficient finetuning of quantized LLMs.
+\textit{Advances in Neural Information Processing Systems (NeurIPS)}, 36, 2023.
+
+\bibitem{benjamini1995fdr}
+Y. Benjamini and Y. Hochberg.
+Controlling the false discovery rate: a practical and powerful approach to multiple testing.
+\textit{Journal of the Royal Statistical Society: Series B (Methodological)}, 57(1):289--300, 1995.
+
+\bibitem{rdkit2025}
+G. Landrum, et al.
+RDKit: Open-source cheminformatics software.
+Available at \url{https://www.rdkit.org}.
+
+\bibitem{choi2026certmat}
+H. Choi.
+CertMat: Formally certified robust phase and elastic stability verification across one million inorganic crystals.
+\textit{ChemRxiv}, 2026. doi: \href{https://doi.org/10.26434/chemrxiv.15012737/v1}{10.26434/chemrxiv.15012737/v1}.
+\end{thebibliography}
+
+\end{document}
